@@ -79,7 +79,9 @@ def _rule_based(symbol, price, indicators, patterns) -> dict:
         if p["type"] == "bullish": bull += 2
         elif p["type"] == "bearish": bear += 2
     total = bull + bear or 1
-    atr = indicators.get("atr") or price * 0.01
+    # Ensure ATR is at least 0.5% of price so targets are meaningful for index options
+    raw_atr = indicators.get("atr") or 0
+    atr = max(raw_atr, price * 0.005)
     if bull >= bear:
         entry, tgt, sl = price, round(price+2*atr,1), round(price-atr,1)
         conf = int(min(70, 40+(bull/total)*50))
