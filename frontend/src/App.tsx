@@ -6,19 +6,34 @@ import Reports from './pages/Reports'
 export default function App() {
   const { pathname } = useLocation()
   return (
-    <div className="bg-gray-950 min-h-screen">
-      <nav className="fixed bottom-0 left-0 right-0 bg-gray-900 border-t border-gray-800 flex md:hidden z-50">
-        <Link to="/" className={`flex-1 flex flex-col items-center py-2 text-xs gap-1 ${pathname==='/'?'text-blue-400':'text-gray-500'}`}>
-          <LayoutDashboard className="w-5 h-5" /><span>Trade</span>
+    <div className="bg-gray-950 h-screen flex flex-col overflow-hidden">
+      {/* Top nav — visible on all screen sizes */}
+      <nav className="flex items-center bg-gray-900 border-b border-gray-800 shrink-0 px-4 h-11 z-50">
+        <span className="text-blue-400 font-bold text-base mr-6">AlgoVicky</span>
+        <Link
+          to="/"
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors mr-1 ${
+            pathname === '/' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800'
+          }`}
+        >
+          <LayoutDashboard className="w-4 h-4" /> Trade
         </Link>
-        <Link to="/reports" className={`flex-1 flex flex-col items-center py-2 text-xs gap-1 ${pathname==='/reports'?'text-blue-400':'text-gray-500'}`}>
-          <BarChart2 className="w-5 h-5" /><span>Reports</span>
+        <Link
+          to="/reports"
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+            pathname === '/reports' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800'
+          }`}
+        >
+          <BarChart2 className="w-4 h-4" /> Reports
         </Link>
       </nav>
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/reports" element={<Reports />} />
-      </Routes>
+
+      <div className="flex-1 overflow-hidden">
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/reports" element={<Reports />} />
+        </Routes>
+      </div>
     </div>
   )
 }

@@ -22,9 +22,11 @@ export default function InstrumentSelector() {
   const { selectedSymbol, setSymbol } = useTraderStore()
 
   useEffect(() => {
-    if (!query) { setResults([]); return }
+    if (!query.trim()) { setResults([]); return }
     const t = setTimeout(() => {
-      axios.get(`${API}/api/market/search?q=${query}`).then(r => setResults(r.data)).catch(() => {})
+      axios.get(`${API}/api/market/search?q=${encodeURIComponent(query.trim().toUpperCase())}`)
+        .then(r => setResults(Array.isArray(r.data) ? r.data : []))
+        .catch(() => setResults([]))
     }, 300)
     return () => clearTimeout(t)
   }, [query])
