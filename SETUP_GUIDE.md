@@ -9,9 +9,9 @@ live charts, paper trading, and backtesting. Built from scratch and deployed for
 
 | Service | URL |
 |---|---|
-| Frontend (Vercel) | https://algo-trader-kjvigneshece.vercel.app *(update with your actual URL)* |
-| Backend (Render) | https://algo-trader-xxxx.onrender.com *(update with your actual URL)* |
-| Health check | https://algo-trader-xxxx.onrender.com/health |
+| Frontend (Vercel) | https://algo-trader-8s3hmafy4-vignesh-9641.vercel.app/ |
+| Backend (Render) | https://algo-trader-nd2n.onrender.com |
+| Health check | https://algo-trader-nd2n.onrender.com/health |
 | GitHub repo | https://github.com/kjvigneshece/algo-trader |
 
 ---
