@@ -9,7 +9,8 @@ export default function App() {
     <div className="bg-gray-950 h-screen flex flex-col overflow-hidden">
       {/* Top nav — visible on all screen sizes */}
       <nav className="flex items-center bg-gray-900 border-b border-gray-800 shrink-0 px-4 h-11 z-50">
-        <span className="text-blue-400 font-bold text-base mr-6">AlgoVicky</span>
+        <span className="text-blue-400 font-bold text-base mr-1">AlgoVicky</span>
+        <span className="text-gray-600 text-xs mr-6">v2</span>
         <Link
           to="/"
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors mr-1 ${
