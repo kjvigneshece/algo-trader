@@ -35,7 +35,7 @@ NSE_SYMBOLS = {
     "POWERGRID": "POWERGRID.NS",
     "GOLD": "GC=F",
     "SILVER": "SI=F",
-    "CRUDEOIL": "BZ=F",      # Brent crude (MCX reference), was CL=F (WTI)
+    "CRUDEOIL": "CL=F",      # NYMEX WTI (MCX follows WTI, not Brent)
     "NATURALGAS": "NG=F",
 }
 
