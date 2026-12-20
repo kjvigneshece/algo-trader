@@ -29,6 +29,12 @@ const IVLS = [
   { v: '15m', l: '15 Min' },
 ]
 
+function toDateStr(d: Date) {
+  return d.toISOString().split('T')[0]
+}
+const TODAY = toDateStr(new Date())
+const YEAR_AGO = toDateStr(new Date(new Date().setFullYear(new Date().getFullYear() - 1)))
+
 const EXAMPLES = [
   'Buy when RSI drops below 35 and price is above VWAP. Sell when RSI goes above 65.',
   'Buy when EMA 9 crosses above EMA 21 and ADX is above 25. Sell when EMA 9 crosses below EMA 21.',
@@ -85,7 +91,7 @@ function ResultStats({ result }: { result: BacktestResult }) {
 function BuiltinTab() {
   const [form, setForm] = useState({
     symbol: 'NIFTY', strategy: 'rsi_oversold',
-    start_date: '2024-01-01', end_date: '2024-12-31',
+    start_date: YEAR_AGO, end_date: TODAY,
     interval: '1d', initial_capital: 100000, quantity: 1,
   })
   const [result, setResult] = useState<BacktestResult | null>(null)
@@ -147,7 +153,7 @@ function BuiltinTab() {
 function CustomTab() {
   const [desc, setDesc] = useState('')
   const [form, setForm] = useState({
-    symbol: 'NIFTY', start_date: '2024-01-01', end_date: '2024-12-31',
+    symbol: 'NIFTY', start_date: YEAR_AGO, end_date: TODAY,
     interval: '1d', initial_capital: 100000, quantity: 1,
   })
   const [result, setResult] = useState<CustomResult | null>(null)
