@@ -49,7 +49,7 @@ def analyze_with_groq(symbol, current_price, interval, indicators, patterns, can
         prompt = PROMPT_TEMPLATE.format(symbol=symbol, price=current_price, interval=interval,
                                          indicators=ind_str, patterns=pat_str, candles=c_str)
         resp = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model="openai/gpt-oss-20b",
             messages=[{"role":"system","content":SYSTEM_PROMPT},{"role":"user","content":prompt}],
             temperature=0.1, max_tokens=512,
         )
