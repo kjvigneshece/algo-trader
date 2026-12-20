@@ -1,7 +1,13 @@
-import yfinance as yf
-import pandas as pd
+import asyncio
+import logging
+import threading
 import time
 from typing import Optional
+
+import pandas as pd
+import yfinance as yf
+
+logger = logging.getLogger(__name__)
 
 NSE_SYMBOLS = {
     "NIFTY": "^NSEI",
@@ -41,18 +47,72 @@ PERIOD_MAP = {
 INDEXES = {"NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX", "MIDCPNIFTY"}
 COMMODITIES = {"GOLD", "SILVER", "CRUDEOIL", "NATURALGAS"}
 
+# ---------------------------------------------------------------------------
+# Shared cache: every user / WebSocket asking for the same thing within the TTL
+# gets ONE Yahoo request between them. Also keeps serving the last good data
+# if Yahoo rate-limits us (429) instead of failing.
+# ---------------------------------------------------------------------------
+QUOTE_TTL = 5  # seconds
+OHLCV_TTL = {"1m": 20, "2m": 30, "5m": 30, "15m": 60, "30m": 90, "1h": 180, "1d": 600}
+RETRY_AFTER_ERROR = 15  # seconds before trying Yahoo again after a failure
+
+_cache: dict = {}  # key -> (timestamp, value)
+_locks: dict = {}
+_locks_guard = threading.Lock()
+
+
+def _lock_for(key):
+    with _locks_guard:
+        return _locks.setdefault(key, threading.Lock())
+
+
+def _cached(key, ttl, fetch):
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    with _lock_for(key):
+        # another thread may have refreshed it while we waited for the lock
+        hit = _cache.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        try:
+            value = fetch()
+        except Exception as e:
+            logger.warning("Yahoo fetch failed for %s: %s", key, e)
+            if hit:
+                # serve stale data, and don't retry for a few seconds
+                _cache[key] = (time.time() - ttl + RETRY_AFTER_ERROR, hit[1])
+                return hit[1]
+            raise
+        if isinstance(value, dict) and value.get("error"):
+            # cache "no data" answers briefly so we don't hammer Yahoo
+            _cache[key] = (time.time() - ttl + RETRY_AFTER_ERROR, value)
+        else:
+            _cache[key] = (time.time(), value)
+        return value
+
+
 # Cache USD/INR rate — refresh every 5 minutes
 _fx_cache: dict = {"rate": 84.0, "ts": 0.0}
+
+
+def _last_close(yf_symbol: str) -> float:
+    df = yf.Ticker(yf_symbol).history(period="5d", interval="1d")
+    df = df.dropna(subset=["Close"])
+    if df.empty:
+        raise ValueError(f"No data for {yf_symbol}")
+    return float(df["Close"].iloc[-1])
 
 
 def get_usd_inr() -> float:
     now = time.time()
     if now - _fx_cache["ts"] > 300:
         try:
-            rate = float(yf.Ticker("USDINR=X").fast_info.last_price or 84.0)
-            _fx_cache.update({"rate": rate, "ts": now})
+            rate = _last_close("USDINR=X")
+            _fx_cache.update({"rate": rate or _fx_cache["rate"], "ts": now})
         except Exception:
-            pass
+            # keep the old rate, and retry in ~1 minute rather than on every call
+            _fx_cache["ts"] = now - 240
     return _fx_cache["rate"]
 
 
@@ -77,7 +137,10 @@ def get_yf_symbol(symbol: str) -> str:
     return NSE_SYMBOLS.get(symbol.upper(), symbol.upper() + ".NS")
 
 
-def get_ohlcv(symbol: str, interval: str = "5m", period: Optional[str] = None) -> dict:
+# ---------------------------------------------------------------------------
+# Candles
+# ---------------------------------------------------------------------------
+def _fetch_ohlcv(symbol: str, interval: str, period: Optional[str]) -> dict:
     yf_symbol = get_yf_symbol(symbol)
     yf_period = period or PERIOD_MAP.get(interval, "5d")
     ticker = yf.Ticker(yf_symbol)
@@ -112,28 +175,60 @@ def get_ohlcv(symbol: str, interval: str = "5m", period: Optional[str] = None) -
     return {"symbol": symbol, "interval": interval, "candles": candles}
 
 
-def get_quote(symbol: str) -> dict:
+def get_ohlcv(symbol: str, interval: str = "5m", period: Optional[str] = None) -> dict:
+    key = ("ohlcv", symbol.upper(), interval, period)
+    return _cached(key, OHLCV_TTL.get(interval, 60), lambda: _fetch_ohlcv(symbol, interval, period))
+
+
+# ---------------------------------------------------------------------------
+# Quote  (built from daily candles: no Ticker.fast_info, no deprecation warning,
+# and a single Yahoo request instead of several)
+# ---------------------------------------------------------------------------
+def _fetch_quote(symbol: str) -> dict:
     yf_symbol = get_yf_symbol(symbol)
-    ticker = yf.Ticker(yf_symbol)
-    info = ticker.fast_info
-    ltp_raw = float(info.last_price or 0)
-    prev_raw = float(info.previous_close or 0)
+    df = yf.Ticker(yf_symbol).history(period="5d", interval="1d")
+    df = df.dropna(subset=["Close"])
+    if len(df) < 2:
+        raise ValueError(f"Not enough data for a quote on {symbol}")
+    last, prev_row = df.iloc[-1], df.iloc[-2]   # today's (live) daily bar and the one before
     is_commodity = symbol.upper() in COMMODITIES
-    ltp = to_inr(symbol.upper(), ltp_raw) if is_commodity else round(ltp_raw, 2)
-    prev = to_inr(symbol.upper(), prev_raw) if is_commodity else round(prev_raw, 2)
-    hi = to_inr(symbol.upper(), float(info.day_high or 0)) if is_commodity else round(float(info.day_high or 0), 2)
-    lo = to_inr(symbol.upper(), float(info.day_low or 0)) if is_commodity else round(float(info.day_low or 0), 2)
-    op = to_inr(symbol.upper(), float(info.open or 0)) if is_commodity else round(float(info.open or 0), 2)
+
+    def conv(v):
+        v = float(v or 0)
+        return to_inr(symbol.upper(), v) if is_commodity else round(v, 2)
+
+    ltp = conv(last["Close"])
+    prev = conv(prev_row["Close"])
     return {
         "symbol": symbol,
         "ltp": ltp,
-        "open": op,
-        "high": hi,
-        "low": lo,
+        "open": conv(last["Open"]),
+        "high": conv(last["High"]),
+        "low": conv(last["Low"]),
         "prev_close": prev,
         "change": round(ltp - prev, 2),
         "change_pct": round((ltp - prev) / prev * 100, 2) if prev else 0,
     }
+
+
+def get_quote(symbol: str) -> dict:
+    """Never raises: returns {"symbol": ..., "error": ...} if there is no data at all."""
+    try:
+        return _cached(("quote", symbol.upper()), QUOTE_TTL, lambda: _fetch_quote(symbol))
+    except Exception as e:
+        return {"symbol": symbol, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Async wrappers: run the blocking Yahoo calls in a worker thread so they
+# don't freeze the FastAPI event loop (and every other request) while waiting.
+# ---------------------------------------------------------------------------
+async def get_quote_async(symbol: str) -> dict:
+    return await asyncio.to_thread(get_quote, symbol)
+
+
+async def get_ohlcv_async(symbol: str, interval: str = "5m", period: Optional[str] = None) -> dict:
+    return await asyncio.to_thread(get_ohlcv, symbol, interval, period)
 
 
 def search_symbols(query: str) -> list:
