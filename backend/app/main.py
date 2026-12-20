@@ -1,8 +1,7 @@
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
-import asyncio, logging, os
-import httpx
+import asyncio, logging
 from app.database import init_db
 from app.routes import market, analysis, trading, backtest
 from app.broker.data_feed import get_quote
@@ -42,31 +41,3 @@ async def ws_quote(ws: WebSocket, symbol: str):
 
 @app.get("/health")
 async def health(): return {"status": "ok"}
-
-
-# ---- TEMPORARY: remove after you've fixed the Groq model/key issue ----
-@app.get("/api/debug/groq")
-async def debug_groq():
-    key = os.getenv("GROQ_API_KEY", "")
-    if not key:
-        return {"ok": False, "error": "GROQ_API_KEY is not set on this server"}
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.get(
-                "https://api.groq.com/openai/v1/models",
-                headers={"Authorization": f"Bearer {key}"},
-            )
-    except Exception as e:
-        return {"ok": False, "error": f"Could not reach Groq: {e}"}
-    info = {
-        "ok": r.status_code == 200,
-        "status": r.status_code,
-        "key_prefix_ok": key.startswith("gsk_"),
-        "key_length": len(key),
-        "configured_model": os.getenv("GROQ_MODEL", "(GROQ_MODEL not set, using code default)"),
-    }
-    if r.status_code == 200:
-        info["models"] = sorted(m["id"] for m in r.json().get("data", []))
-    else:
-        info["error"] = r.text[:300]
-    return info
