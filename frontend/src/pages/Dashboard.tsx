@@ -21,6 +21,21 @@ const TYPE_COLOR: Record<string, string> = {
   COMMODITY: 'bg-yellow-900 text-yellow-200',
 }
 
+const DEFAULT_SUGGESTIONS = [
+  { symbol: 'NIFTY',     type: 'INDEX' },
+  { symbol: 'BANKNIFTY', type: 'INDEX' },
+  { symbol: 'FINNIFTY',  type: 'INDEX' },
+  { symbol: 'SENSEX',    type: 'INDEX' },
+  { symbol: 'RELIANCE',  type: 'STOCK' },
+  { symbol: 'TCS',       type: 'STOCK' },
+  { symbol: 'HDFCBANK',  type: 'STOCK' },
+  { symbol: 'ICICIBANK', type: 'STOCK' },
+  { symbol: 'INFY',      type: 'STOCK' },
+  { symbol: 'GOLD',      type: 'COMMODITY' },
+  { symbol: 'SILVER',    type: 'COMMODITY' },
+  { symbol: 'CRUDEOIL',  type: 'COMMODITY' },
+]
+
 export default function Dashboard() {
   const { selectedSymbol, selectedInterval, analysis, quote, setInterval, setSymbol } = useTraderStore()
   const { candles, loading, lastUpdated } = useMarketData()
@@ -32,6 +47,7 @@ export default function Dashboard() {
 
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<{ symbol: string; type: string }[]>([])
+  const [searchFocused, setSearchFocused] = useState(false)
   const searchRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -49,6 +65,7 @@ export default function Dashboard() {
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
         setSearchResults([])
         setSearchQuery('')
+        setSearchFocused(false)
       }
     }
     document.addEventListener('mousedown', handler)
@@ -59,6 +76,7 @@ export default function Dashboard() {
     setSymbol(sym, type)
     setSearchQuery('')
     setSearchResults([])
+    setSearchFocused(false)
   }
 
   const handleAITrade = useCallback((dir: 'CE' | 'PE', entry: number, target: number, sl: number) => {
@@ -83,10 +101,11 @@ export default function Dashboard() {
             placeholder="Search symbol…"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
+            onFocus={() => setSearchFocused(true)}
           />
-          {searchResults.length > 0 && (
-            <div className="absolute z-30 w-60 mt-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl max-h-64 overflow-y-auto">
-              {searchResults.map(r => (
+          {(searchFocused) && (
+            <div className="absolute z-30 w-60 mt-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl max-h-72 overflow-y-auto">
+              {(searchQuery.trim() ? searchResults : DEFAULT_SUGGESTIONS).map(r => (
                 <button key={r.symbol} onClick={() => selectSymbol(r.symbol, r.type)}
                   className="w-full text-left px-3 py-2 hover:bg-gray-700 flex justify-between items-center text-sm">
                   <span className="text-white font-medium">{r.symbol}</span>
