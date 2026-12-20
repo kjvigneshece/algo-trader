@@ -9,7 +9,7 @@ live charts, paper trading, and backtesting. Built from scratch and deployed for
 
 | Service | URL |
 |---|---|
-| Frontend (Vercel) | https://algo-trader-8s3hmafy4-vignesh-9641.vercel.app/ |
+| Frontend (Vercel) | https://algo-trader-vignesh-9641.vercel.app/ (see note below) |
 | Backend (Render) | https://algo-trader-nd2n.onrender.com |
 | Health check | https://algo-trader-nd2n.onrender.com/health |
 | Grog API Key | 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 |
@@ -19,7 +19,19 @@ live charts, paper trading, and backtesting. Built from scratch and deployed for
 
 ---
 
-## What Was Built
+> **Important — Vercel URL:**
+> Each Vercel deployment gets a unique URL. The URL with the random hash
+> (e.g. `algo-trader-8s3hmafy4-...vercel.app`) is frozen at one old build.
+> To always see the latest version:
+> 1. Go to https://vercel.com/vignesh-9641/algo-trader
+> 2. Open the latest deployment (green "Production" badge)
+> 3. Click "Visit" to open it — bookmark THAT URL
+> 4. Or look for the URL ending in just `-vignesh-9641.vercel.app` (no hash)
+>
+> **How to confirm you are on the latest version:** The top nav shows **AlgoVicky v2**.
+> If you see "AlgoTrader" or no "v2", you are on an old cached/preview URL.
+
+---
 
 | Feature | Description |
 |---|---|
