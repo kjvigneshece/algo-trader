@@ -38,11 +38,11 @@ export default function Reports() {
                   <td className="py-2 pr-4 text-gray-400">{o.instrument_type}</td>
                   <td className={`py-2 pr-4 font-medium ${o.side==='BUY'?'text-green-400':'text-red-400'}`}>{o.side}</td>
                   <td className="py-2 pr-4 text-gray-300">{o.quantity}</td>
-                  <td className="py-2 pr-4 text-gray-300">&#8377;{o.entry_price}</td>
-                  <td className="py-2 pr-4 text-gray-300">{o.exit_price ? `&#8377;${o.exit_price}` : '-'}</td>
-                  <td className="py-2 pr-4 text-green-400">{o.target_price ? `&#8377;${o.target_price}` : '-'}</td>
-                  <td className="py-2 pr-4 text-red-400">{o.sl_price ? `&#8377;${o.sl_price}` : '-'}</td>
-                  <td className={`py-2 pr-4 font-bold ${(o.pnl||0)>=0?'text-green-400':'text-red-400'}`}>{o.pnl!=null ? `${o.pnl>=0?'+':''}&#8377;${o.pnl.toFixed(2)}` : '-'}</td>
+                  <td className="py-2 pr-4 text-gray-300">₹{o.entry_price}</td>
+                  <td className="py-2 pr-4 text-gray-300">{o.exit_price ? `₹${o.exit_price}` : '-'}</td>
+                  <td className="py-2 pr-4 text-green-400">{o.target_price ? `₹${o.target_price}` : '-'}</td>
+                  <td className="py-2 pr-4 text-red-400">{o.sl_price ? `₹${o.sl_price}` : '-'}</td>
+                  <td className={`py-2 pr-4 font-bold ${(o.pnl||0)>=0?'text-green-400':'text-red-400'}`}>{o.pnl!=null ? `${o.pnl>=0?'+':''}₹${o.pnl.toFixed(2)}` : '-'}</td>
                   <td className="py-2 pr-4"><span className={`px-1.5 py-0.5 rounded text-xs ${o.status==='OPEN'?'bg-blue-900 text-blue-300':o.status==='COMPLETE'?'bg-green-900 text-green-300':'bg-gray-700 text-gray-400'}`}>{o.status}</span></td>
                   <td className="py-2 text-gray-500 text-xs whitespace-nowrap">{o.created_at ? new Date(o.created_at).toLocaleTimeString('en-IN') : '-'}</td>
                 </tr>
