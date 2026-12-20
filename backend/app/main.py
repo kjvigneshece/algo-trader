@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import asyncio, logging
 from app.database import init_db
 from app.routes import market, analysis, trading, backtest
-from app.broker.data_feed import get_quote
+from app.broker.data_feed import get_quote_async
 
 logging.basicConfig(level=logging.INFO)
 
@@ -34,7 +34,9 @@ async def ws_quote(ws: WebSocket, symbol: str):
     await mgr.connect(ws, symbol)
     try:
         while True:
-            await ws.send_json(get_quote(symbol))
+            q = await get_quote_async(symbol)
+            if "error" not in q:
+                await ws.send_json(q)
             await asyncio.sleep(5)
     except (WebSocketDisconnect, Exception):
         mgr.disconnect(ws, symbol)
