@@ -66,7 +66,7 @@ def analyze_with_groq(symbol, current_price, interval, indicators, patterns, can
 
 def _rule_based(symbol, price, indicators, patterns) -> dict:
     bull, bear = 0, 0
-    if indicators.get("rsi")
+    if indicators.get("rsi"):
         if indicators["rsi"] < 40: bull += 2
         elif indicators["rsi"] > 60: bear += 2
     if indicators.get("macd_crossover"): bull += 3
