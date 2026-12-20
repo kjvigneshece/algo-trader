@@ -3,39 +3,43 @@ import logging
 import os
 import re
 import time
+from typing import Optional
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-# Change the model on Render (Environment -> GROQ_MODEL) without touching code.
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 
-# --- free-tier protection -------------------------------------------------
-_CACHE: dict = {}          # key -> (timestamp, result)
-_CACHE_TTL = 300           # seconds; one analysis per candle is plenty
-_blocked_until = 0.0       # cooldown after a 429 or other Groq failure
+_CACHE: dict = {}
+_CACHE_TTL = 300
+_blocked_until = 0.0
 
-SYSTEM_PROMPT = """You are an expert Indian options trader specializing in NSE/BSE markets.
-Given OHLCV data, indicators, and detected chart patterns, provide a trading suggestion.
-Always respond in valid JSON format only — no other text."""
+SYSTEM_PROMPT = """You are an expert Indian options trader specialising in NSE/BSE markets.
+You receive multi-timeframe OHLCV data, all detected chart patterns, and technical indicators.
+Your job is to identify every visible pattern, combine them with the higher-timeframe trend,
+and suggest a high-probability CE or PE paper trade with clear reasoning.
+Always respond in valid JSON — no other text."""
 
-PROMPT_TEMPLATE = """Analyze this Indian market data:
+PROMPT_TEMPLATE = """Analyse this Indian market data for an options trade:
 
 Symbol: {symbol}
 Current Price: {price}
-Interval: {interval}
+Entry Interval: {interval}
 
-Indicators:
+{trend_section}
+
+Technical Indicators ({interval}):
 {indicators}
 
-Detected Patterns:
+Detected Chart Patterns (ALL timeframes — name each one in your reasoning):
 {patterns}
 
-Last 10 candles (open|high|low|close):
+Last 10 candles — {interval} (open|high|low|close):
 {candles}
 
-Respond ONLY with this JSON:
+Using the full multi-timeframe picture and EVERY detected pattern listed above,
+respond ONLY with this JSON:
 {{
   "direction": "CE" or "PE",
   "entry": <number>,
@@ -44,13 +48,12 @@ Respond ONLY with this JSON:
   "confidence": <0-100>,
   "risk_reward": <number>,
   "trend": "BULLISH" or "BEARISH" or "NEUTRAL",
-  "reasoning": "<2-3 sentences>",
+  "reasoning": "<3-4 sentences: (1) name each detected pattern and what it signals, (2) what the higher-timeframe trend confirms, (3) why direction was chosen, (4) key risk to watch>",
   "key_levels": {{"support": <number>, "resistance": <number>}}
 }}"""
 
 
 def _parse_json_loose(raw):
-    """Return a dict from model output, tolerating code fences / extra text. None if impossible."""
     if not raw:
         return None
     raw = re.sub(r"^```(?:json)?|```$", "", raw.strip(), flags=re.M).strip()
@@ -67,20 +70,17 @@ def _parse_json_loose(raw):
 
 
 def _validate(r):
-    """Check the model's answer is complete and internally sensible. None if not."""
     try:
         if not isinstance(r, dict) or r.get("direction") not in ("CE", "PE"):
             return None
         for k in ("entry", "target", "stop_loss"):
             r[k] = float(r[k])
         e, t, s = r["entry"], r["target"], r["stop_loss"]
-        # CE needs target above entry above stop; PE is the reverse
         if r["direction"] == "CE" and not (t > e > s):
             return None
         if r["direction"] == "PE" and not (t < e < s):
             return None
         r["confidence"] = max(0, min(100, int(float(r.get("confidence", 50)))))
-        # don't trust the model's arithmetic
         r["risk_reward"] = round(abs(t - e) / max(abs(s - e), 0.01), 2)
         trend = str(r.get("trend", "")).upper()
         if trend not in ("BULLISH", "BEARISH", "NEUTRAL"):
@@ -88,7 +88,7 @@ def _validate(r):
         r["trend"] = trend
         kl = r.get("key_levels") or {}
         r["key_levels"] = {"support": float(kl["support"]), "resistance": float(kl["resistance"])}
-        r["reasoning"] = str(r.get("reasoning", ""))[:600]
+        r["reasoning"] = str(r.get("reasoning", ""))[:800]
         return r
     except (KeyError, TypeError, ValueError):
         return None
@@ -98,15 +98,37 @@ def _cache_key(symbol, interval, candles):
     last = candles[-1] if candles else {}
     ts = last.get("time") or last.get("timestamp") or last.get("datetime") or last.get("date")
     if ts is None:
-        ts = int(time.time() // 120)   # no timestamp field: refresh every ~2 minutes
+        ts = int(time.time() // 120)
     return (symbol, interval, str(ts))
 
 
-def analyze_with_groq(symbol, current_price, interval, indicators, patterns, candles) -> dict:
+def _build_trend_section(trend_context: Optional[dict]) -> str:
+    if not trend_context:
+        return ""
+    tf  = trend_context["interval"].upper()
+    rsi = trend_context.get("rsi")
+    above_ema50 = trend_context.get("price_above_ema50")
+    macd_cross  = trend_context.get("macd_crossover")
+    macd_cross_ = trend_context.get("macd_crossunder")
+    trend_dir   = "BULLISH" if above_ema50 else "BEARISH" if above_ema50 is False else "UNKNOWN"
+    macd_str    = "bullish crossover" if macd_cross else ("bearish crossunder" if macd_cross_ else "no recent cross")
+    return (
+        f"Higher-Timeframe Trend ({tf}):\n"
+        f"- Overall bias: {trend_dir}\n"
+        f"- RSI ({tf}): {rsi if rsi is not None else 'N/A'}\n"
+        f"- Price above EMA50 ({tf}): {above_ema50}\n"
+        f"- MACD ({tf}): {macd_str}\n"
+    )
+
+
+def analyze_with_groq(
+    symbol, current_price, interval, indicators, patterns, candles,
+    trend_context: Optional[dict] = None,
+) -> dict:
     global _blocked_until
 
     if not settings.groq_api_key:
-        return _rule_based(symbol, current_price, indicators, patterns)
+        return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
     key = _cache_key(symbol, interval, candles)
     hit = _CACHE.get(key)
@@ -114,79 +136,140 @@ def analyze_with_groq(symbol, current_price, interval, indicators, patterns, can
         return hit[1]
 
     if time.time() < _blocked_until:
-        return _rule_based(symbol, current_price, indicators, patterns)
+        return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
     try:
         from groq import Groq
         client = Groq(api_key=settings.groq_api_key)
-        ind_str = "\n".join(f"- {k}: {v}" for k, v in indicators.items()
-                            if not isinstance(v, list) and v is not None)
-        pat_str = "\n".join(f"- {p['name']} ({p['type']}): {p['description']}"
-                            for p in patterns) or "None detected"
-        c_str = "\n".join(f"{c['open']}|{c['high']}|{c['low']}|{c['close']}" for c in candles[-10:])
-        prompt = PROMPT_TEMPLATE.format(symbol=symbol, price=current_price, interval=interval,
-                                        indicators=ind_str, patterns=pat_str, candles=c_str)
+
+        ind_str = "\n".join(
+            f"- {k}: {v}" for k, v in indicators.items()
+            if not isinstance(v, list) and v is not None
+        )
+        pat_str = (
+            "\n".join(f"- {p['name']} ({p['type']}): {p['description']}" for p in patterns)
+            or "None detected"
+        )
+        c_str = "\n".join(
+            f"{c['open']}|{c['high']}|{c['low']}|{c['close']}" for c in candles[-10:]
+        )
+        trend_section = _build_trend_section(trend_context)
+
+        prompt = PROMPT_TEMPLATE.format(
+            symbol=symbol, price=current_price, interval=interval,
+            trend_section=trend_section,
+            indicators=ind_str, patterns=pat_str, candles=c_str,
+        )
 
         resp = client.chat.completions.create(
             model=GROQ_MODEL,
-            messages=[{"role": "system", "content": SYSTEM_PROMPT},
-                      {"role": "user", "content": prompt}],
-            temperature=0.1,
-            max_tokens=2000,                              # was 512: reasoning tokens ate it all
-            response_format={"type": "json_object"},      # remove if Groq returns a 400 for this
-            extra_body={"reasoning_effort": "low"},       # remove if Groq returns a 400 for this
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user",   "content": prompt},
+            ],
+            temperature=0.15,
+            max_tokens=1024,
+            response_format={"type": "json_object"},
         )
         choice = resp.choices[0]
-        raw = choice.message.content
+        raw    = choice.message.content
         parsed = _parse_json_loose(raw)
         result = _validate(parsed)
+
         if result is None:
             logger.warning("Groq output unusable (finish_reason=%s): %r",
                            choice.finish_reason, (raw or "")[:500])
-            _blocked_until = time.time() + 30      # don't hammer on repeated bad output
-            return _rule_based(symbol, current_price, indicators, patterns)
+            _blocked_until = time.time() + 30
+            return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
         result["source"] = "groq"
-        _CACHE.clear()                              # keep only the latest candle's result
+        _CACHE.clear()
         _CACHE[key] = (time.time(), result)
         return result
 
     except Exception as e:
         status = getattr(e, "status_code", None)
-        logger.warning(f"Groq failed: {e}")
+        logger.warning("Groq failed: %s", e)
         _blocked_until = time.time() + (60 if status == 429 else 30)
-        return _rule_based(symbol, current_price, indicators, patterns)
+        return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
 
-def _rule_based(symbol, price, indicators, patterns) -> dict:
+def _rule_based(
+    symbol, price, indicators, patterns,
+    trend_context: Optional[dict] = None,
+) -> dict:
     bull, bear = 0, 0
+
+    # --- Current-interval signals ---
     if indicators.get("rsi"):
-        if indicators["rsi"] < 40: bull += 2
+        if indicators["rsi"] < 40:   bull += 2
         elif indicators["rsi"] > 60: bear += 2
-    if indicators.get("macd_crossover"): bull += 3
+    if indicators.get("macd_crossover"):  bull += 3
     if indicators.get("macd_crossunder"): bear += 3
     if indicators.get("price_above_ema20"): bull += 1
-    else: bear += 1
+    else:                                   bear += 1
     if indicators.get("price_above_ema50"): bull += 1
-    else: bear += 1
+    else:                                   bear += 1
+
+    # --- Higher-timeframe trend (strong weight) ---
+    if trend_context:
+        above = trend_context.get("price_above_ema50")
+        if above is True:   bull += 3
+        elif above is False: bear += 3
+        tc_rsi = trend_context.get("rsi") or 50
+        if tc_rsi < 40:   bull += 1
+        elif tc_rsi > 60: bear += 1
+        if trend_context.get("macd_crossover"):  bull += 2
+        if trend_context.get("macd_crossunder"): bear += 2
+
+    # --- Pattern signals ---
     for p in patterns:
         if p["type"] == "bullish": bull += 2
         elif p["type"] == "bearish": bear += 2
+
     total = bull + bear or 1
-    # Ensure ATR is at least 0.5% of price so targets are meaningful for index options
+
     raw_atr = indicators.get("atr") or 0
     atr = max(raw_atr, price * 0.005)
+
+    tf_note = f" ({trend_context['interval'].upper()} trend aligned)" if trend_context else ""
+    pat_note = (", ".join(p["name"] for p in patterns[:3]) + " detected.") if patterns else "No strong patterns."
+
     if bull >= bear:
-        entry, tgt, sl = price, round(price+2*atr,1), round(price-atr,1)
-        conf = int(min(70, 40+(bull/total)*50))
-        return {"direction":"CE","entry":entry,"target":tgt,"stop_loss":sl,"confidence":conf,
-                "risk_reward":round(abs(tgt-entry)/max(abs(sl-entry),0.01),2),"trend":"BULLISH",
-                "reasoning":f"Bullish bias. RSI={indicators.get('rsi','N/A')}. Score {bull} vs {bear}.",
-                "key_levels":{"support":round(price-1.5*atr,1),"resistance":round(price+1.5*atr,1)},"source":"rule_based"}
+        entry, tgt, sl = price, round(price + 2 * atr, 1), round(price - atr, 1)
+        conf = int(min(75, 40 + (bull / total) * 50))
+        return {
+            "direction": "CE", "entry": entry, "target": tgt, "stop_loss": sl,
+            "confidence": conf,
+            "risk_reward": round(abs(tgt - entry) / max(abs(sl - entry), 0.01), 2),
+            "trend": "BULLISH",
+            "reasoning": (
+                f"{pat_note} Bullish bias{tf_note}. "
+                f"RSI={indicators.get('rsi', 'N/A')}, bull score {bull} vs bear {bear}. "
+                f"Entry near current price; target 2×ATR above, SL 1×ATR below."
+            ),
+            "key_levels": {
+                "support":    round(price - 1.5 * atr, 1),
+                "resistance": round(price + 1.5 * atr, 1),
+            },
+            "source": "rule_based",
+        }
     else:
-        entry, tgt, sl = price, round(price-2*atr,1), round(price+atr,1)
-        conf = int(min(70, 40+(bear/total)*50))
-        return {"direction":"PE","entry":entry,"target":tgt,"stop_loss":sl,"confidence":conf,
-                "risk_reward":round(abs(tgt-entry)/max(abs(sl-entry),0.01),2),"trend":"BEARISH",
-                "reasoning":f"Bearish bias. RSI={indicators.get('rsi','N/A')}. Score {bear} vs {bull}.",
-                "key_levels":{"support":round(price-1.5*atr,1),"resistance":round(price+1.5*atr,1)},"source":"rule_based"}
+        entry, tgt, sl = price, round(price - 2 * atr, 1), round(price + atr, 1)
+        conf = int(min(75, 40 + (bear / total) * 50))
+        return {
+            "direction": "PE", "entry": entry, "target": tgt, "stop_loss": sl,
+            "confidence": conf,
+            "risk_reward": round(abs(tgt - entry) / max(abs(sl - entry), 0.01), 2),
+            "trend": "BEARISH",
+            "reasoning": (
+                f"{pat_note} Bearish bias{tf_note}. "
+                f"RSI={indicators.get('rsi', 'N/A')}, bear score {bear} vs bull {bull}. "
+                f"Entry near current price; target 2×ATR below, SL 1×ATR above."
+            ),
+            "key_levels": {
+                "support":    round(price - 1.5 * atr, 1),
+                "resistance": round(price + 1.5 * atr, 1),
+            },
+            "source": "rule_based",
+        }

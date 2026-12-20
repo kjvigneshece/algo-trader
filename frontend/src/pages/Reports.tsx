@@ -9,7 +9,7 @@ export default function Reports() {
   useEffect(() => { refresh() }, [])
   const pnl = pnlSummary?.realized_pnl || 0
   return (
-    <div className="min-h-screen bg-gray-950 p-4 md:p-6">
+    <div className="h-full overflow-y-auto bg-gray-950 p-4 md:p-6">
       <h1 className="text-2xl font-bold text-white mb-6">Reports & Backtest</h1>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
         {[
