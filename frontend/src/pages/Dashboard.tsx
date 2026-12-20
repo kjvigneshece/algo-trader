@@ -1,27 +1,65 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { Toaster } from 'react-hot-toast'
-import { BarChart2, BrainCircuit, BookOpen, Layers } from 'lucide-react'
+import { BarChart2, BrainCircuit, BookOpen, Layers, Search } from 'lucide-react'
+import axios from 'axios'
 import { useTraderStore } from '../store'
 import { useMarketData } from '../hooks/useMarketData'
 import { useOrders } from '../hooks/useOrders'
-import InstrumentSelector from '../components/Screener/InstrumentSelector'
 import LiveChart from '../components/Chart/LiveChart'
 import AIPanel from '../components/Analysis/AIPanel'
 import OrderBook from '../components/Orders/OrderBook'
-import PnLDashboard from '../components/Orders/PnLDashboard'
 import OptionsChain from '../components/Options/OptionsChain'
 
+const API = import.meta.env.VITE_API_URL || ''
 const INTERVALS = ['1m', '5m', '15m', '30m', '1h', '1d']
 type MobileTab = 'chart' | 'ai' | 'orders'
 type RightTab = 'ai' | 'options'
 
+const TYPE_COLOR: Record<string, string> = {
+  INDEX: 'bg-blue-900 text-blue-200',
+  STOCK: 'bg-green-900 text-green-200',
+  COMMODITY: 'bg-yellow-900 text-yellow-200',
+}
+
 export default function Dashboard() {
-  const { selectedSymbol, selectedInterval, analysis, quote, setInterval } = useTraderStore()
+  const { selectedSymbol, selectedInterval, analysis, quote, setInterval, setSymbol } = useTraderStore()
   const { candles, loading, lastUpdated } = useMarketData()
+  const { } = useOrders()
   const [showTradeForm, setShowTradeForm] = useState(false)
   const [tradeDefaults, setTradeDefaults] = useState<{ dir?: 'CE' | 'PE'; entry?: number; target?: number; sl?: number }>({})
   const [mobileTab, setMobileTab] = useState<MobileTab>('chart')
   const [rightTab, setRightTab] = useState<RightTab>('ai')
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState<{ symbol: string; type: string }[]>([])
+  const searchRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!searchQuery.trim()) { setSearchResults([]); return }
+    const t = setTimeout(() => {
+      axios.get(`${API}/api/market/search?q=${encodeURIComponent(searchQuery.trim().toUpperCase())}`)
+        .then(r => setSearchResults(Array.isArray(r.data) ? r.data : []))
+        .catch(() => setSearchResults([]))
+    }, 300)
+    return () => clearTimeout(t)
+  }, [searchQuery])
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setSearchResults([])
+        setSearchQuery('')
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
+
+  const selectSymbol = (sym: string, type: string) => {
+    setSymbol(sym, type)
+    setSearchQuery('')
+    setSearchResults([])
+  }
 
   const handleAITrade = useCallback((dir: 'CE' | 'PE', entry: number, target: number, sl: number) => {
     setTradeDefaults({ dir, entry, target, sl })
@@ -35,8 +73,31 @@ export default function Dashboard() {
     <div className="h-full flex flex-col bg-gray-950 overflow-hidden">
       <Toaster position="top-right" toastOptions={{ style: { background: '#1f2937', color: '#fff' } }} />
 
-      {/* Header: symbol price + intervals */}
+      {/* Header: search + symbol price + intervals */}
       <header className="flex items-center gap-2 px-3 py-2 bg-gray-900 border-b border-gray-800 shrink-0">
+        {/* Inline search */}
+        <div ref={searchRef} className="relative shrink-0 w-40 sm:w-52">
+          <Search className="absolute left-2 top-2 w-3.5 h-3.5 text-gray-500 pointer-events-none" />
+          <input
+            className="w-full bg-gray-800 text-xs pl-7 pr-2 py-1.5 rounded-lg border border-gray-700 focus:border-blue-500 outline-none text-white placeholder-gray-500"
+            placeholder="Search symbol…"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+          />
+          {searchResults.length > 0 && (
+            <div className="absolute z-30 w-60 mt-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl max-h-64 overflow-y-auto">
+              {searchResults.map(r => (
+                <button key={r.symbol} onClick={() => selectSymbol(r.symbol, r.type)}
+                  className="w-full text-left px-3 py-2 hover:bg-gray-700 flex justify-between items-center text-sm">
+                  <span className="text-white font-medium">{r.symbol}</span>
+                  <span className={`text-xs px-1.5 py-0.5 rounded ${TYPE_COLOR[r.type] || 'bg-gray-700 text-gray-300'}`}>{r.type}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Selected symbol + price */}
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-bold text-white text-sm truncate">{selectedSymbol}</span>
           {quote && (
@@ -49,12 +110,15 @@ export default function Dashboard() {
               </span>
             </>
           )}
-          {/* Live indicator */}
           <span className="flex items-center gap-1 text-xs text-gray-500 hidden sm:flex">
             <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse inline-block" />
-            {lastUpdated ? lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'Live'}
+            {lastUpdated
+              ? lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+              : 'Live'}
           </span>
         </div>
+
+        {/* Interval buttons */}
         <div className="flex gap-1 ml-auto flex-wrap justify-end">
           {INTERVALS.map(iv => (
             <button key={iv} onClick={() => setInterval(iv)}
@@ -86,16 +150,11 @@ export default function Dashboard() {
       {/* Main layout */}
       <div className="flex flex-1 overflow-hidden gap-2 p-2">
 
-        {/* Left: Instrument selector — desktop always, mobile only on chart tab */}
-        <div className={`w-44 shrink-0 ${mobileTab !== 'chart' ? 'hidden md:block' : ''}`}>
-          <InstrumentSelector />
-        </div>
-
-        {/* Center: Chart — desktop always, mobile only on chart tab */}
+        {/* Center: Chart */}
         <div className={`flex-1 min-w-0 flex-col ${mobileTab !== 'chart' ? 'hidden md:flex' : 'flex'}`}>
           {loading ? (
             <div className="h-full flex items-center justify-center bg-gray-900 rounded-xl">
-              <div className="text-gray-500 text-sm animate-pulse">Loading chart...</div>
+              <div className="text-gray-500 text-sm animate-pulse">Loading chart…</div>
             </div>
           ) : (
             <LiveChart candles={candles} indicators={analysis?.indicators || null}
@@ -103,6 +162,7 @@ export default function Dashboard() {
           )}
         </div>
 
+        {/* Right: AI/Options + Orders */}
         <div className={`w-full md:w-72 shrink-0 flex flex-col gap-2 overflow-hidden ${
           mobileTab !== 'ai' && mobileTab !== 'orders' ? 'hidden md:flex' : 'flex'
         }`}>
@@ -118,7 +178,7 @@ export default function Dashboard() {
               className={`flex-1 flex items-center justify-center gap-1 py-1 rounded-lg text-xs font-medium transition-colors ${
                 rightTab === 'options' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'
               }`}>
-              <Layers className="w-3.5 h-3.5" /> Options Chain
+              <Layers className="w-3.5 h-3.5" /> Options
             </button>
           </div>
 
@@ -139,11 +199,6 @@ export default function Dashboard() {
             />
           </div>
         </div>
-      </div>
-
-      {/* Bottom PnL — desktop always, mobile only on chart tab */}
-      <div className={`h-32 shrink-0 px-2 pb-2 ${mobileTab !== 'chart' ? 'hidden md:block' : ''}`}>
-        <PnLDashboard />
       </div>
     </div>
   )
