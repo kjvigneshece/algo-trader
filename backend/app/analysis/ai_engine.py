@@ -49,7 +49,7 @@ def analyze_with_groq(symbol, current_price, interval, indicators, patterns, can
         prompt = PROMPT_TEMPLATE.format(symbol=symbol, price=current_price, interval=interval,
                                          indicators=ind_str, patterns=pat_str, candles=c_str)
         resp = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model="llama-3.1-8b-instant",
             messages=[{"role":"system","content":SYSTEM_PROMPT},{"role":"user","content":prompt}],
             temperature=0.1, max_tokens=512,
         )
@@ -66,7 +66,7 @@ def analyze_with_groq(symbol, current_price, interval, indicators, patterns, can
 
 def _rule_based(symbol, price, indicators, patterns) -> dict:
     bull, bear = 0, 0
-    if indicators.get("rsi"):
+    if indicators.get("rsi")
         if indicators["rsi"] < 40: bull += 2
         elif indicators["rsi"] > 60: bear += 2
     if indicators.get("macd_crossover"): bull += 3
