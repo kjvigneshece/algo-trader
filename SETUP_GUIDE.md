@@ -334,6 +334,29 @@ All improvements made after the initial build, in chronological order.
 - Rule-based fallback also weighs 1H trend (±3 pts vs current-interval ±1-2 pts)
 - `GROQ_MODEL` env var allows changing the AI model in Render without a code push
 
+### Change 12 — 10 built-in strategies + Custom AI Strategy backtest (Dec 20 2026)
+
+Built-in strategies (expanded from 4 to 10):
+- RSI Oversold/Overbought (original)
+- MACD Crossover (original)
+- EMA 20/50 Crossover (original)
+- Bollinger Band Breakout (original)
+- **VWAP Crossover** — buy when price crosses above cumulative VWAP
+- **EMA 9/21 Crossover** — faster crossover for intraday
+- **RSI + MACD Combined** — both must confirm (fewer false signals)
+- **Stochastic Crossover** — %K/%D crossover in oversold/overbought zones
+- **Supertrend (ATR)** — ATR-band trend direction flip (period 10, multiplier 3)
+- **ADX Trend Filter** — only trade when ADX > 25 with +DI/-DI crossover
+
+Custom AI Strategy tab:
+- Describe strategy in plain English (e.g. "Buy when RSI < 35 and above VWAP")
+- Groq AI parses it into structured buy/sell conditions (left/op/right format)
+- Conditions evaluated row-by-row on full OHLCV + all indicator data
+- Returns standard backtest stats (win rate, PnL, Sharpe, drawdown)
+- Shows AI interpretation: strategy name, explanation, exact conditions used
+- 5 example strategies as clickable templates
+- Requires GROQ_API_KEY set in Render environment
+
 ---
 
 ## API Endpoints Reference
@@ -428,6 +451,12 @@ PIDILITIND, BERGEPAINT, GODREJCP, TRENT, DIXON, ASTRAL, POLYCAB
 | macd_crossover | MACD Crossover | Buy on MACD cross above signal |
 | ema_crossover | EMA 20/50 Crossover | Buy when EMA20 crosses above EMA50 |
 | bb_breakout | Bollinger Band Breakout | Buy below lower band, Sell above upper band |
+| vwap_crossover | VWAP Crossover | Buy when price crosses above VWAP |
+| ema_9_21 | EMA 9/21 Crossover | Buy when EMA9 crosses above EMA21 |
+| rsi_macd | RSI + MACD Combined | Both RSI < 45 AND MACD bullish for buy |
+| stochastic | Stochastic Crossover | %K crosses above %D below 80 |
+| supertrend | Supertrend (ATR) | Buy on bullish flip (period 10, mult 3) |
+| adx_trend | ADX Trend Filter | ADX > 25 with +DI/-DI crossover + EMA filter |
 
 ---
 
