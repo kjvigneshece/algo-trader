@@ -37,7 +37,8 @@ const DEFAULT_SUGGESTIONS = [
 ]
 
 export default function Dashboard() {
-  const { selectedSymbol, selectedInterval, analysis, quote, setInterval, setSymbol } = useTraderStore()
+  const { selectedSymbol, selectedInterval, analysis, quote, setInterval, setSymbol,
+          openOrders, todaysOrders } = useTraderStore()
   const { candles, loading, lastUpdated } = useMarketData()
   const { } = useOrders()
   const [showTradeForm, setShowTradeForm] = useState(false)
@@ -85,6 +86,12 @@ export default function Dashboard() {
 
   const pnlChange = quote?.change_pct || 0
   const dropdownItems = searchQuery.trim() ? searchResults : DEFAULT_SUGGESTIONS
+
+  // Orders for current symbol: open positions + today's closed trades
+  const chartOrders = [
+    ...openOrders.filter(o => o.symbol === selectedSymbol),
+    ...todaysOrders.filter(o => o.symbol === selectedSymbol && o.status === 'COMPLETE' && o.exit_price != null),
+  ]
 
   const searchBar = (
     <div ref={searchRef} className="relative shrink-0 w-40 sm:w-52">
@@ -186,7 +193,7 @@ export default function Dashboard() {
     </div>
   ) : (
     <LiveChart candles={candles} indicators={analysis?.indicators || null}
-      symbol={selectedSymbol} interval={selectedInterval} />
+      symbol={selectedSymbol} interval={selectedInterval} orders={chartOrders} />
   )
 
   return (

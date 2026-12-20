@@ -1,14 +1,21 @@
 import { useEffect, useRef } from 'react'
-import { createChart, ColorType, CrosshairMode } from 'lightweight-charts'
-import type { Candle, Indicators } from '../../types'
+import { createChart, ColorType, CrosshairMode, LineStyle } from 'lightweight-charts'
+import type { Candle, Indicators, Order } from '../../types'
 
-interface Props { candles: Candle[]; indicators: Indicators | null; symbol: string; interval: string }
+interface Props {
+  candles: Candle[]
+  indicators: Indicators | null
+  symbol: string
+  interval: string
+  orders?: Order[]
+}
 
-export default function LiveChart({ candles, indicators, symbol, interval }: Props) {
+export default function LiveChart({ candles, indicators, symbol, interval, orders }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<any>(null)
   const candleSeriesRef = useRef<any>(null)
   const volSeriesRef = useRef<any>(null)
+  const priceLineRefs = useRef<any[]>([])
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -70,14 +77,78 @@ export default function LiveChart({ candles, indicators, symbol, interval }: Pro
     chartRef.current?.timeScale().fitContent()
   }, [candles, indicators])
 
+  // ── Trade entry / exit price lines ──────────────────────────────────────
+  useEffect(() => {
+    if (!candleSeriesRef.current) return
+
+    // Remove all previously drawn price lines
+    priceLineRefs.current.forEach(pl => {
+      try { candleSeriesRef.current.removePriceLine(pl) } catch {}
+    })
+    priceLineRefs.current = []
+
+    if (!orders?.length) return
+
+    const lines: any[] = []
+    for (const order of orders) {
+      const isOpen = order.status === 'OPEN'
+
+      // Entry line
+      lines.push(candleSeriesRef.current.createPriceLine({
+        price: order.entry_price,
+        color: isOpen ? '#22c55e' : '#64748b',
+        lineWidth: isOpen ? 2 : 1,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: `${order.side} Entry`,
+      }))
+
+      if (isOpen) {
+        if (order.target_price) {
+          lines.push(candleSeriesRef.current.createPriceLine({
+            price: order.target_price,
+            color: '#4ade80',
+            lineWidth: 1,
+            lineStyle: LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: 'Target',
+          }))
+        }
+        if (order.sl_price) {
+          lines.push(candleSeriesRef.current.createPriceLine({
+            price: order.sl_price,
+            color: '#f87171',
+            lineWidth: 1,
+            lineStyle: LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: 'SL',
+          }))
+        }
+      } else if (order.exit_price) {
+        lines.push(candleSeriesRef.current.createPriceLine({
+          price: order.exit_price,
+          color: '#60a5fa',
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: 'Exit',
+        }))
+      }
+    }
+    priceLineRefs.current = lines
+  }, [orders])
+
   return (
     <div className="bg-gray-950 rounded-xl overflow-hidden h-full flex flex-col">
       <div className="flex items-center gap-3 px-4 py-2 bg-gray-900 border-b border-gray-800">
         <span className="font-bold text-white">{symbol}</span>
         <span className="text-xs text-gray-500">{interval}</span>
-        <div className="flex gap-2 ml-auto text-xs">
+        <div className="flex gap-2 ml-auto text-xs flex-wrap">
           <span className="text-yellow-400">— EMA20</span><span className="text-blue-400">— EMA50</span>
           <span className="text-indigo-400">— BB</span><span className="text-purple-400">— VWAP</span>
+          {orders?.some(o => o.status === 'OPEN') && (
+            <><span className="text-green-400">— Entry/Tgt</span><span className="text-red-400">— SL</span></>
+          )}
         </div>
       </div>
       <div ref={containerRef} className="flex-1" />
