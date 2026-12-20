@@ -12,6 +12,7 @@ live charts, paper trading, and backtesting. Built from scratch and deployed for
 | Frontend (Vercel) | https://algo-trader-8s3hmafy4-vignesh-9641.vercel.app/ |
 | Backend (Render) | https://algo-trader-nd2n.onrender.com |
 | Health check | https://algo-trader-nd2n.onrender.com/health |
+| Grog API Key | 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 |
 | GitHub repo | https://github.com/kjvigneshece/algo-trader |
 | render dashboard | https://dashboard.render.com/project/prj-dcj6un4s728c73ckjkgg |
 | vercel dashboard | https://vercel.com/vignesh-9641/algo-trader |
