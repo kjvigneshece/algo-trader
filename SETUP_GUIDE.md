@@ -1,4 +1,4 @@
-# Algo Trader — Complete Setup Guide
+# AlgoVicky — Complete Setup Guide
 
 A cloud-hosted Indian options trading assistant with AI-powered CE/PE suggestions,
 live charts, paper trading, and backtesting. Built from scratch and deployed for free.
@@ -12,7 +12,7 @@ live charts, paper trading, and backtesting. Built from scratch and deployed for
 | Frontend (Vercel) | https://algo-trader-vignesh-9641.vercel.app/ (see note below) |
 | Backend (Render) | https://algo-trader-nd2n.onrender.com |
 | Health check | https://algo-trader-nd2n.onrender.com/health |
-| Grog API Key | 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 |
+| Groq API Key | (set in Render env — do not commit to git) |
 | GitHub repo | https://github.com/kjvigneshece/algo-trader |
 | render dashboard | https://dashboard.render.com/project/prj-dcj6un4s728c73ckjkgg |
 | vercel dashboard | https://vercel.com/vignesh-9641/algo-trader |
@@ -26,23 +26,24 @@ live charts, paper trading, and backtesting. Built from scratch and deployed for
 > 1. Go to https://vercel.com/vignesh-9641/algo-trader
 > 2. Open the latest deployment (green "Production" badge)
 > 3. Click "Visit" to open it — bookmark THAT URL
-> 4. Or look for the URL ending in just `-vignesh-9641.vercel.app` (no hash)
 >
 > **How to confirm you are on the latest version:** The top nav shows **AlgoVicky v2**.
-> If you see "AlgoTrader" or no "v2", you are on an old cached/preview URL.
 
 ---
+
+## What Was Built
 
 | Feature | Description |
 |---|---|
 | Live Candlestick Charts | OHLCV charts with EMA20, EMA50, Bollinger Bands, VWAP overlays |
-| AI Analysis | Groq (Llama 3.3 70B) suggests BUY CE or BUY PE with Entry / Target / SL |
-| Chart Patterns | Hammer, Engulfing, Doji, Double Top/Bottom, Triangles and more |
-| Technical Indicators | RSI, MACD, Bollinger Bands, EMA, ATR, VWAP |
+| Multi-TF AI Analysis | Groq (Llama 3.3 70B) fetches 1H trend + entry interval, suggests BUY CE/PE |
+| Chart Patterns | Hammer, Shooting Star, Engulfing, Doji, Morning/Evening Star, Double Top/Bottom, Triangles |
+| Technical Indicators | RSI, MACD, Bollinger Bands, EMA20/50/200, ATR, VWAP |
 | Paper Trading | Simulate trades with live MTM PnL, auto SL/Target triggers |
 | Backtesting | Test RSI, MACD, EMA Crossover, BB Breakout on historical data |
-| Instruments | NIFTY, BANKNIFTY, FINNIFTY, SENSEX, 20+ NSE stocks, Gold, Crude Oil |
-| Options Chain | Live NSE options chain with OI, IV, LTP for CE/PE |
+| Symbol Search | 90+ NSE stocks/indices/commodities; default suggestions on click |
+| Options Chain | Live NSE options chain with OI, IV, LTP, PCR, Max Pain |
+| Commodity Prices | Gold, Silver, Crude Oil (WTI→INR), Natural Gas — live MCX-equivalent |
 
 ---
 
@@ -265,6 +266,76 @@ Fix: Configured git email to match the GitHub account and re-pushed.
 
 ---
 
+## Logical Changes Log
+
+All improvements made after the initial build, in chronological order.
+
+### Change 1 — Branding, Reports tab, Mobile layout (Dec 19 2026)
+- Renamed AlgoTrader → **AlgoVicky** in App.tsx and index.html
+- Reports tab added to top nav — visible on web and mobile
+- Mobile AI Analysis panel fixed: accessible via tab switcher
+
+### Change 2 — Symbol search fix (Dec 19 2026)
+- Added `encodeURIComponent`, `.trim().toUpperCase()`, array guard on response
+- Fixed "search not working" issue
+
+### Change 3 — Commodity prices in INR (Dec 19 2026)
+- Added `get_usd_inr()` with 5-min cache using `USDINR=X` yfinance ticker
+- Added `to_inr()`: Gold (USD/troy oz → INR/10g), Silver (→ INR/kg), CrudeOil/NatGas (→ INR direct)
+- Initially used BZ=F (Brent). Corrected to **CL=F (WTI)** because MCX tracks NYMEX WTI.
+  Brent adds ~$7-8 premium (~600 INR overshoot vs Zerodha).
+
+### Change 4 — ATR minimum fix (Dec 19 2026)
+- Raw ATR on 5m NIFTY was 2-3 pts → targets of only +5 pts
+- Fixed: `atr = max(raw_atr, price * 0.005)` — minimum 0.5% of price
+- Result: NIFTY 5m targets/SL now 100-150 pt range
+
+### Change 5 — Auto-refresh + Options Chain (Dec 19 2026)
+- WebSocket quote: every 5 seconds
+- Chart candles: every 10 seconds; AI analysis: every 60 seconds
+- Added OptionsChain component: ±8 strikes from ATM, PCR, Max Pain,
+  expiry selector, one-click paper trade CE/PE, 30-second auto-refresh
+
+### Change 6 — cron-job.org keep-alive (Dec 19 2026)
+- Render free tier sleeps after 15 min inactivity
+- cron-job.org hits /health every 14 min, Mon–Fri 08:45–15:45 IST
+- Cron expression: `*/14 * * * *` with day/time restriction in cron-job.org UI
+
+### Change 7 — Search bar in header + 90+ stocks (Dec 20 2026)
+- Removed left instruments panel from Trade tab
+- Compact inline search bar added to header; default suggestions on focus:
+  4 indices + 5 top stocks + 3 commodities
+- Expanded NSE_SYMBOLS from 23 → 90+ stocks (see Supported Instruments section)
+
+### Change 8 — PnL moved to Reports-only (Dec 20 2026)
+- Removed PnLDashboard from Trade tab (was duplicated)
+- PnL summary remains only in the Reports tab
+
+### Change 9 — Mobile layout: stacked, scrollable (Dec 20 2026)
+- Chart fills full width at fixed landscape height (h-52 / ~208px) at top
+- AI Analysis panel directly below chart (h-80)
+- Orders section below AI — everything scrolls vertically
+- Intervals in a horizontally scrollable row between header and chart
+- Mobile and desktop are now fully separate layouts (no shared conditional logic)
+- **Reports page** fixed: `h-full overflow-y-auto` (was `min-h-screen`, clipped by parent)
+
+### Change 10 — Multi-timeframe AI analysis (Dec 20 2026)
+- For 1m/5m/15m/30m: analysis route fetches **1H candles in parallel** (`asyncio.gather`)
+- For 1h interval: fetches 1D in parallel
+- 1H trend (EMA50 position, RSI, MACD) anchors CE/PE direction
+- **Switching 5m → 15m → 30m no longer flips the recommendation**
+  because the 1H direction stays consistent
+- Higher-TF patterns labelled [1H] and merged into the pattern list
+
+### Change 11 — Improved AI prompt + reasoning (Dec 20 2026)
+- Prompt now shows Higher-Timeframe Trend section above indicators
+- AI instructed to name every detected pattern and explain what each signals
+- Reasoning expanded to 3-4 sentences: patterns → trend → direction → risk
+- Rule-based fallback also weighs 1H trend (±3 pts vs current-interval ±1-2 pts)
+- `GROQ_MODEL` env var allows changing the AI model in Render without a code push
+
+---
+
 ## API Endpoints Reference
 
 ### Market Data
@@ -304,18 +375,48 @@ WS /ws/quote/{symbol}                         # Live quote stream (every 5 secon
 
 ---
 
-## Supported Instruments
+## Supported Instruments (90+)
 
 ### Indices
 NIFTY, BANKNIFTY, FINNIFTY, SENSEX, MIDCPNIFTY
 
-### Top NSE Stocks
-RELIANCE, TCS, INFY, HDFCBANK, ICICIBANK, SBIN, KOTAKBANK,
-AXISBANK, LT, WIPRO, BHARTIARTL, ITC, BAJFINANCE, MARUTI,
-ASIANPAINT, TITAN, NESTLEIND, POWERGRID
+### Technology
+TCS, INFY, WIPRO, HCLTECH, TECHM, LTIM, MPHASIS, PERSISTENT, COFORGE
 
-### Commodities
-GOLD, SILVER, CRUDEOIL, NATURALGAS
+### Banking & Finance
+HDFCBANK, ICICIBANK, SBIN, KOTAKBANK, AXISBANK, BAJFINANCE, BAJAJFINSV,
+INDUSINDBK, FEDERALBNK, BANDHANBNK, IDFCFIRSTB, PNB, CANBK, BANKBARODA
+
+### Energy
+RELIANCE, ONGC, BPCL, IOC, NTPC, POWERGRID, COALINDIA, TATAPOWER,
+ADANIENT, ADANIPORTS, ADANIGREEN
+
+### Auto
+MARUTI, TATAMOTORS, BAJAJ-AUTO, HEROMOTOCO, EICHERMOT, M&M, TVSMOTOR, ASHOKLEY
+
+### Pharma & Healthcare
+SUNPHARMA, DRREDDY, CIPLA, DIVISLAB, APOLLOHOSP, LUPIN, AUROPHARMA, TORNTPHARM
+
+### FMCG & Consumer
+HINDUNILVR, ITC, NESTLEIND, BRITANNIA, TATACONSUM, DABUR, MARICO, COLPAL
+
+### Metals & Materials
+TATASTEEL, JSWSTEEL, HINDALCO, VEDL, SAIL, NMDC
+
+### Cement & Construction
+ULTRACEMCO, GRASIM, SHREECEM, AMBUJACEM, ACC, LT
+
+### Others
+ASIANPAINT, TITAN, BHARTIARTL, ZOMATO, IRCTC, HAL, BEL, LTTS, DMART,
+PIDILITIND, BERGEPAINT, GODREJCP, TRENT, DIXON, ASTRAL, POLYCAB
+
+### Commodities (MCX-equivalent INR prices)
+| Symbol | Source | Formula |
+|---|---|---|
+| GOLD | GC=F (USD/troy oz) | × USDINR ÷ 3.11035 → INR/10g |
+| SILVER | SI=F (USD/troy oz) | × USDINR × 32.1507 → INR/kg |
+| CRUDEOIL | CL=F NYMEX WTI | × USDINR → INR/barrel |
+| NATURALGAS | NG=F (USD/MMBtu) | × USDINR → INR/MMBtu |
 
 ---
 
@@ -335,6 +436,7 @@ GOLD, SILVER, CRUDEOIL, NATURALGAS
 ### Backend — set in Render dashboard
 ```
 GROQ_API_KEY=gsk_xxxxxxxxxxxxxxxxxxxx    # From console.groq.com (optional)
+GROQ_MODEL=llama-3.3-70b-versatile       # Override AI model without code change (optional)
 ```
 
 ### Frontend — set in Vercel dashboard
@@ -389,16 +491,21 @@ npm run dev
 
 ## Important Notes
 
-- Data delay: yfinance provides ~15 min delayed data. For paper trading only.
-- NSE Options Chain: May be blocked from cloud servers due to NSE IP restrictions.
-- Render free tier: Sleeps after 15 min inactivity. Solved with cron-job.org.
-- SQLite on Render: Paper trades and backtest results reset on each Render redeploy.
+- **Data delay**: yfinance provides ~15 min delayed data. For paper trading only, not live scalping.
+- **NSE Options Chain**: May be blocked from cloud servers due to NSE IP restrictions.
+  If blocked, the Options Chain panel shows a friendly error; use AI Analysis instead.
+- **Render free tier**: Sleeps after 15 min inactivity. Solved with cron-job.org.
+- **SQLite on Render**: Paper trades and backtest results reset on each Render redeploy.
   Export important data from the Reports page before redeploying.
-- Groq free tier: 14,400 requests/day. App uses rule-based fallback if limit is hit.
-- Render free tier: No expiry as long as the service is used at least once every 90 days.
-- Vercel free tier: No expiry.
+- **Groq free tier**: 14,400 requests/day. App uses rule-based fallback if limit is hit.
+- **Render free tier**: No expiry as long as the service is used at least once every 90 days.
+- **Vercel free tier**: No expiry.
+- **Commodity prices**: Approximate MCX-equivalent. Small residual gap vs Zerodha is normal
+  (different contract months, exchange premiums, MCX basis risk).
+- **API key security**: Never commit the real GROQ_API_KEY to git. Set it only in the
+  Render dashboard under Environment Variables.
 
 ---
 
-*Built December 2026 — Portable cloud-hosted Indian options trading assistant*
-*GitHub: https://github.com/kjvigneshece/algo-trader*
+*AlgoVicky — Portable cloud-hosted Indian options trading assistant*
+*Built December 2026 | GitHub: https://github.com/kjvigneshece/algo-trader*
