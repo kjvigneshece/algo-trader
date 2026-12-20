@@ -99,7 +99,7 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
         color: isOpen ? '#22c55e' : '#64748b',
         lineWidth: isOpen ? 2 : 1,
         lineStyle: LineStyle.Solid,
-        axisLabelVisible: true,
+        axisLabelVisible: false,
         title: `${order.side} Entry`,
       }))
 
@@ -110,7 +110,7 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
             color: '#4ade80',
             lineWidth: 1,
             lineStyle: LineStyle.Dashed,
-            axisLabelVisible: true,
+            axisLabelVisible: false,
             title: 'Target',
           }))
         }
@@ -120,7 +120,7 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
             color: '#f87171',
             lineWidth: 1,
             lineStyle: LineStyle.Dashed,
-            axisLabelVisible: true,
+            axisLabelVisible: false,
             title: 'SL',
           }))
         }
@@ -130,7 +130,7 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
           color: '#60a5fa',
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
-          axisLabelVisible: true,
+          axisLabelVisible: false,
           title: 'Exit',
         }))
       }
