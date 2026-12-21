@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'import { RefreshCw, ChevronDown, ChevronUp, BrainCircuit, Layers, Briefcase, List } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { RefreshCw, ChevronDown, ChevronUp, BrainCircuit, Layers, Briefcase, List } from 'lucide-react'
 import { useTraderStore } from '../../store'
 import { useOrders } from '../../hooks/useOrders'
 import AIPanel from '../Analysis/AIPanel'
