@@ -49,13 +49,14 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: '#1a2235' },
-        horzLines: { color: '#1a2235' },
+        vertLines: { color: '#1e293b' },
+        horzLines: { visible: false },
       },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: {
-        borderColor: '#2d3a4f',
+        borderColor: '#334155',
         scaleMargins: { top: 0.08, bottom: 0.12 },
+        textColor: '#cbd5e1',
       },
       timeScale: {
         borderColor: '#2d3a4f',
@@ -76,10 +77,7 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
       borderDownColor:'#ef5350',
       wickUpColor:    '#26a69a',
       wickDownColor:  '#ef5350',
-      priceLineVisible: true,
-      priceLineColor: '#475569',
-      priceLineWidth: 1,
-      priceLineStyle: LineStyle.Dashed,
+      priceLineVisible: false,
     })
     candleSeriesRef.current = candleSeries
 
