@@ -1,5 +1,4 @@
-import { useState, useEffect } from 'react'
-import { RefreshCw, ChevronDown, ChevronUp, BrainCircuit, Layers, Briefcase, List } from 'lucide-react'
+import { useState, useEffect } from 'react'import { RefreshCw, ChevronDown, ChevronUp, BrainCircuit, Layers, Briefcase, List } from 'lucide-react'
 import { useTraderStore } from '../../store'
 import { useOrders } from '../../hooks/useOrders'
 import AIPanel from '../Analysis/AIPanel'
@@ -32,6 +31,8 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
   const { refresh, closeOrder, cancelOrder } = useOrders()
   const [tab, setTab] = useState<Tab>('ai')
   const [collapsed, setCollapsed] = useState(false)
+
+  useEffect(() => { refresh() }, [])
 
   // Auto-switch to orders tab when trade form is triggered
   useEffect(() => {

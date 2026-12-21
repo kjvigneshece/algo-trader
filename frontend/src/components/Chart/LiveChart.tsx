@@ -28,12 +28,19 @@ function getOrb(candles: Candle[], interval: string) {
 }
 
 export default function LiveChart({ candles, indicators, symbol, interval, orders }: Props) {
-  const containerRef  = useRef<HTMLDivElement>(null)
-  const chartRef      = useRef<any>(null)
+  const containerRef    = useRef<HTMLDivElement>(null)
+  const chartRef        = useRef<any>(null)
   const candleSeriesRef = useRef<any>(null)
-  const volSeriesRef  = useRef<any>(null)
-  const priceLineRefs = useRef<any[]>([])
-  const orbLineRefs   = useRef<any[]>([])
+  const volSeriesRef    = useRef<any>(null)
+  const priceLineRefs   = useRef<any[]>([])
+  const orbLineRefs     = useRef<any[]>([])
+  // Indicator series — created once, updated each time
+  const bbURef   = useRef<any>(null)
+  const bbMRef   = useRef<any>(null)
+  const bbLRef   = useRef<any>(null)
+  const ema20Ref = useRef<any>(null)
+  const ema50Ref = useRef<any>(null)
+  const vwapRef  = useRef<any>(null)
   const [fullscreen, setFullscreen] = useState(false)
 
   const sorted = useMemo(() => [...candles].sort((a, b) => a.time - b.time), [candles])
@@ -43,6 +50,7 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
   useEffect(() => {
     if (!containerRef.current) return
     const chart = createChart(containerRef.current, {
+      autoSize: true,
       layout: {
         background: { type: ColorType.Solid, color: '#0a0e1a' },
         textColor: '#94a3b8',
@@ -65,8 +73,6 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
         barSpacing: 10,
         minBarSpacing: 2,
       },
-      width:  containerRef.current.clientWidth,
-      height: containerRef.current.clientHeight,
     })
     chartRef.current = chart
 
@@ -89,16 +95,13 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } })
     volSeriesRef.current = volSeries
 
-    const obs = new ResizeObserver(() => {
-      if (containerRef.current)
-        chart.applyOptions({
-          width:  containerRef.current.clientWidth,
-          height: containerRef.current.clientHeight,
-        })
-    })
-    obs.observe(containerRef.current)
-    return () => { obs.disconnect(); chart.remove() }
+    return () => { chart.remove() }
   }, [])
+
+  // Reset view when symbol changes
+  useEffect(() => {
+    chartRef.current?.timeScale().fitContent()
+  }, [symbol])
 
   // ── Candles + indicators + ORB lines ────────────────────────────────────
   useEffect(() => {
@@ -118,24 +121,29 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
 
     if (indicators && chartRef.current) {
       if (indicators.bb_series?.length) {
-        const bbU = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.55)', lineWidth: 1, priceLineVisible: false })
-        const bbM = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.3)', lineWidth: 1, lineStyle: 2, priceLineVisible: false })
-        const bbL = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.55)', lineWidth: 1, priceLineVisible: false })
-        bbU.setData(indicators.bb_series.map(x => ({ time: x.time, value: x.bb_upper })))
-        bbM.setData(indicators.bb_series.map(x => ({ time: x.time, value: x.bb_mid })))
-        bbL.setData(indicators.bb_series.map(x => ({ time: x.time, value: x.bb_lower })))
+        if (!bbURef.current) {
+          bbURef.current = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.55)', lineWidth: 1, priceLineVisible: false })
+          bbMRef.current = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.3)',  lineWidth: 1, lineStyle: 2, priceLineVisible: false })
+          bbLRef.current = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.55)', lineWidth: 1, priceLineVisible: false })
+        }
+        bbURef.current.setData(indicators.bb_series.map((x: any) => ({ time: x.time, value: x.bb_upper })))
+        bbMRef.current.setData(indicators.bb_series.map((x: any) => ({ time: x.time, value: x.bb_mid })))
+        bbLRef.current.setData(indicators.bb_series.map((x: any) => ({ time: x.time, value: x.bb_lower })))
       }
       if (indicators.ema20_series?.length) {
-        const e20 = chartRef.current.addLineSeries({ color: '#f59e0b', lineWidth: 1, priceLineVisible: false })
-        e20.setData(indicators.ema20_series.map(x => ({ time: x.time, value: x.ema20 })))
+        if (!ema20Ref.current)
+          ema20Ref.current = chartRef.current.addLineSeries({ color: '#f59e0b', lineWidth: 1, priceLineVisible: false })
+        ema20Ref.current.setData(indicators.ema20_series.map((x: any) => ({ time: x.time, value: x.ema20 })))
       }
       if (indicators.ema50_series?.length) {
-        const e50 = chartRef.current.addLineSeries({ color: '#3b82f6', lineWidth: 1, priceLineVisible: false })
-        e50.setData(indicators.ema50_series.map(x => ({ time: x.time, value: x.ema50 })))
+        if (!ema50Ref.current)
+          ema50Ref.current = chartRef.current.addLineSeries({ color: '#3b82f6', lineWidth: 1, priceLineVisible: false })
+        ema50Ref.current.setData(indicators.ema50_series.map((x: any) => ({ time: x.time, value: x.ema50 })))
       }
       if (indicators.vwap_series?.length) {
-        const vw = chartRef.current.addLineSeries({ color: '#a78bfa', lineWidth: 1, lineStyle: 1, priceLineVisible: false })
-        vw.setData(indicators.vwap_series.map(x => ({ time: x.time, value: x.vwap })))
+        if (!vwapRef.current)
+          vwapRef.current = chartRef.current.addLineSeries({ color: '#a78bfa', lineWidth: 1, lineStyle: 1, priceLineVisible: false })
+        vwapRef.current.setData(indicators.vwap_series.map((x: any) => ({ time: x.time, value: x.vwap })))
       }
     }
 
