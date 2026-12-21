@@ -138,6 +138,46 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
     priceLineRefs.current = lines
   }, [orders])
 
+  // ── Buy/sell/exit arrow markers on candles ───────────────────────────────
+  useEffect(() => {
+    if (!candleSeriesRef.current || !candles.length) return
+
+    const markers: any[] = []
+    for (const order of (orders || [])) {
+      const entryTs = order.created_at ? new Date(order.created_at).getTime() / 1000 : null
+      if (entryTs !== null) {
+        const nearest = candles.reduce((best, c) =>
+          Math.abs(c.time - entryTs) < Math.abs(best.time - entryTs) ? c : best
+        )
+        markers.push({
+          time: nearest.time,
+          position: order.side === 'BUY' ? 'belowBar' : 'aboveBar',
+          shape: order.side === 'BUY' ? 'arrowUp' : 'arrowDown',
+          color: order.side === 'BUY' ? '#22c55e' : '#ef4444',
+          text: order.side === 'BUY' ? 'B' : 'S',
+          size: 1,
+        })
+      }
+      if (order.closed_at && order.exit_price != null) {
+        const exitTs = new Date(order.closed_at).getTime() / 1000
+        const nearest = candles.reduce((best, c) =>
+          Math.abs(c.time - exitTs) < Math.abs(best.time - exitTs) ? c : best
+        )
+        markers.push({
+          time: nearest.time,
+          position: order.side === 'BUY' ? 'aboveBar' : 'belowBar',
+          shape: 'circle',
+          color: '#60a5fa',
+          text: 'X',
+          size: 1,
+        })
+      }
+    }
+
+    markers.sort((a, b) => (a.time as number) - (b.time as number))
+    candleSeriesRef.current.setMarkers(markers)
+  }, [orders, candles])
+
   return (
     <div className="bg-gray-950 rounded-xl overflow-hidden h-full flex flex-col">
       <div className="flex items-center gap-3 px-4 py-2 bg-gray-900 border-b border-gray-800">

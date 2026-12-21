@@ -6,7 +6,7 @@ import toast from 'react-hot-toast'
 const API = import.meta.env.VITE_API_URL || ''
 
 export function useOrders() {
-  const { setOpenOrders, setTodaysOrders, setPnlSummary } = useTraderStore()
+  const { setOpenOrders, setTodaysOrders, setPnlSummary, setSymbolQuotes } = useTraderStore()
 
   const refresh = useCallback(async () => {
     const [open, today, pnl] = await Promise.all([
@@ -17,7 +17,20 @@ export function useOrders() {
     setOpenOrders(open.data)
     setTodaysOrders(today.data)
     setPnlSummary(pnl.data)
-  }, [])
+
+    // Fetch live quotes for every unique symbol in open orders
+    const syms: string[] = [...new Set((open.data as any[]).map((o: any) => o.symbol))]
+    if (syms.length) {
+      const quoteMap: Record<string, number> = {}
+      await Promise.all(syms.map(async (sym) => {
+        try {
+          const r = await axios.get(`${API}/api/market/quote/${sym}`)
+          if (r.data?.ltp) quoteMap[sym] = r.data.ltp
+        } catch {}
+      }))
+      setSymbolQuotes(quoteMap)
+    }
+  }, [setOpenOrders, setTodaysOrders, setPnlSummary, setSymbolQuotes])
 
   const placeOrder = useCallback(async (data: {
     symbol: string; instrument_type: string; side: string; quantity: number

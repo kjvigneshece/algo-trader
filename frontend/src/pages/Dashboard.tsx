@@ -9,6 +9,7 @@ import LiveChart from '../components/Chart/LiveChart'
 import AIPanel from '../components/Analysis/AIPanel'
 import OrderBook from '../components/Orders/OrderBook'
 import OptionsChain from '../components/Options/OptionsChain'
+import PositionsPanel from '../components/Orders/PositionsPanel'
 import { Search } from 'lucide-react'
 
 const API = import.meta.env.VITE_API_URL || ''
@@ -243,7 +244,7 @@ export default function Dashboard() {
         </div>
 
         {/* Orders */}
-        <div className="px-2 pb-6">
+        <div className="px-2 pb-2">
           <OrderBook
             showForm={showTradeForm}
             defaultDir={tradeDefaults.dir}
@@ -253,13 +254,21 @@ export default function Dashboard() {
             onFormClose={() => setShowTradeForm(false)}
           />
         </div>
+
+        {/* Positions panel */}
+        <div className="shrink-0">
+          <PositionsPanel />
+        </div>
       </div>
 
       {/* ─── DESKTOP layout ────────────────────────────────────── */}
       <div className="hidden md:flex flex-1 overflow-hidden gap-2 p-2">
-        {/* Chart — takes all remaining space */}
-        <div className="flex-1 min-w-0 flex flex-col">
-          {chart}
+        {/* Chart + Positions panel */}
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0">
+            {chart}
+          </div>
+          <PositionsPanel />
         </div>
 
         {/* Right panel */}
