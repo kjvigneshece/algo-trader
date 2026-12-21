@@ -1,20 +1,15 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { Toaster } from 'react-hot-toast'
-import { BrainCircuit, Layers } from 'lucide-react'
 import axios from 'axios'
 import { useTraderStore } from '../store'
 import { useMarketData } from '../hooks/useMarketData'
 import { useOrders } from '../hooks/useOrders'
 import LiveChart from '../components/Chart/LiveChart'
-import AIPanel from '../components/Analysis/AIPanel'
-import OrderBook from '../components/Orders/OrderBook'
-import OptionsChain from '../components/Options/OptionsChain'
 import PositionsPanel from '../components/Orders/PositionsPanel'
 import { Search } from 'lucide-react'
 
 const API = import.meta.env.VITE_API_URL || ''
 const INTERVALS = ['1m', '5m', '15m', '30m', '1h', '1d']
-type RightTab = 'ai' | 'options'
 
 const TYPE_COLOR: Record<string, string> = {
   INDEX: 'bg-blue-900 text-blue-200',
@@ -44,7 +39,6 @@ export default function Dashboard() {
   const { } = useOrders()
   const [showTradeForm, setShowTradeForm] = useState(false)
   const [tradeDefaults, setTradeDefaults] = useState<{ dir?: 'CE' | 'PE'; entry?: number; target?: number; sl?: number }>({})
-  const [rightTab, setRightTab] = useState<RightTab>('ai')
 
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<{ symbol: string; type: string }[]>([])
@@ -156,38 +150,6 @@ export default function Dashboard() {
     </div>
   )
 
-  const rightPanel = (
-    <>
-      <div className="flex gap-1 shrink-0">
-        <button onClick={() => setRightTab('ai')}
-          className={`flex-1 flex items-center justify-center gap-1 py-1 rounded-lg text-xs font-medium transition-colors ${
-            rightTab === 'ai' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'
-          }`}>
-          <BrainCircuit className="w-3.5 h-3.5" /> AI Analysis
-        </button>
-        <button onClick={() => setRightTab('options')}
-          className={`flex-1 flex items-center justify-center gap-1 py-1 rounded-lg text-xs font-medium transition-colors ${
-            rightTab === 'options' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'
-          }`}>
-          <Layers className="w-3.5 h-3.5" /> Options
-        </button>
-      </div>
-      <div className="flex-1 overflow-hidden">
-        {rightTab === 'ai' ? <AIPanel onTrade={handleAITrade} /> : <OptionsChain />}
-      </div>
-      <div className="md:h-56 overflow-hidden">
-        <OrderBook
-          showForm={showTradeForm}
-          defaultDir={tradeDefaults.dir}
-          defaultEntry={tradeDefaults.entry}
-          defaultTarget={tradeDefaults.target}
-          defaultSl={tradeDefaults.sl}
-          onFormClose={() => setShowTradeForm(false)}
-        />
-      </div>
-    </>
-  )
-
   const chart = loading ? (
     <div className="h-full flex items-center justify-center bg-gray-900 rounded-xl">
       <div className="text-gray-500 text-sm animate-pulse">Loading chart…</div>
@@ -197,83 +159,42 @@ export default function Dashboard() {
       symbol={selectedSymbol} interval={selectedInterval} orders={chartOrders} />
   )
 
+  const panel = (
+    <PositionsPanel
+      onTrade={handleAITrade}
+      showTradeForm={showTradeForm}
+      tradeDefaults={tradeDefaults}
+      onFormClose={() => setShowTradeForm(false)}
+    />
+  )
+
   return (
     <div className="h-full flex flex-col bg-gray-950 overflow-hidden">
       <Toaster position="top-right" toastOptions={{ style: { background: '#1f2937', color: '#fff' } }} />
 
-      {/* Shared top header */}
+      {/* Header */}
       <header className="flex items-center gap-2 px-3 py-2 bg-gray-900 border-b border-gray-800 shrink-0">
         {searchBar}
         {symbolInfo}
-        {/* Intervals — desktop only (mobile has its own row) */}
         {intervalButtons('hidden md:flex ml-auto flex-wrap justify-end')}
       </header>
 
-      {/* ─── MOBILE layout ─────────────────────────────────────── */}
-      {/* Interval row — mobile only, horizontal scroll */}
+      {/* Mobile interval row */}
       <div className="flex md:hidden overflow-x-auto gap-1 px-3 py-1.5 bg-gray-900 border-b border-gray-800 shrink-0">
         {intervalButtons('')}
       </div>
 
-      {/* Mobile: vertical stack, fully scrollable */}
+      {/* Mobile layout */}
       <div className="flex flex-col flex-1 overflow-y-auto md:hidden">
-        {/* Chart — landscape ratio, full width */}
-        <div className="h-52 shrink-0 p-2">
-          {chart}
-        </div>
-
-        {/* AI / Options tab switcher */}
-        <div className="flex gap-1 px-2 py-1.5 shrink-0">
-          <button onClick={() => setRightTab('ai')}
-            className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              rightTab === 'ai' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400'
-            }`}>
-            <BrainCircuit className="w-3.5 h-3.5" /> AI Analysis
-          </button>
-          <button onClick={() => setRightTab('options')}
-            className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              rightTab === 'options' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400'
-            }`}>
-            <Layers className="w-3.5 h-3.5" /> Options
-          </button>
-        </div>
-
-        {/* AI or Options panel */}
-        <div className="h-80 shrink-0 px-2">
-          {rightTab === 'ai' ? <AIPanel onTrade={handleAITrade} /> : <OptionsChain />}
-        </div>
-
-        {/* Orders */}
-        <div className="px-2 pb-2">
-          <OrderBook
-            showForm={showTradeForm}
-            defaultDir={tradeDefaults.dir}
-            defaultEntry={tradeDefaults.entry}
-            defaultTarget={tradeDefaults.target}
-            defaultSl={tradeDefaults.sl}
-            onFormClose={() => setShowTradeForm(false)}
-          />
-        </div>
-
-        {/* Positions panel */}
-        <div className="shrink-0">
-          <PositionsPanel />
-        </div>
+        <div className="h-52 shrink-0 p-2">{chart}</div>
+        {panel}
       </div>
 
-      {/* ─── DESKTOP layout ────────────────────────────────────── */}
-      <div className="hidden md:flex flex-1 overflow-hidden gap-2 p-2">
-        {/* Chart + Positions panel */}
+      {/* Desktop layout */}
+      <div className="hidden md:flex flex-1 overflow-hidden p-2">
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-          <div className="flex-1 min-h-0">
-            {chart}
-          </div>
-          <PositionsPanel />
-        </div>
-
-        {/* Right panel */}
-        <div className="w-72 shrink-0 flex flex-col gap-2 overflow-hidden">
-          {rightPanel}
+          <div className="flex-1 min-h-0">{chart}</div>
+          {panel}
         </div>
       </div>
     </div>
