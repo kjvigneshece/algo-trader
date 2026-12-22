@@ -34,7 +34,12 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
   const [tab, setTab] = useState<Tab>('ai')
   const [collapsed, setCollapsed] = useState(false)
 
-  useEffect(() => { refresh() }, [])
+  useEffect(() => {
+    refresh()
+    // Periodic SL/target check every 15s — refresh() now also calls check-sl-target
+    const timer = setInterval(refresh, 15000)
+    return () => clearInterval(timer)
+  }, [])
 
   // Auto-switch to orders tab when trade form is triggered
   useEffect(() => {
