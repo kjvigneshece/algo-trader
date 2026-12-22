@@ -34,7 +34,9 @@ export interface Order {
   id: number; symbol: string; instrument_type: string; side: 'BUY' | 'SELL'
   quantity: number; entry_price: number; exit_price: number | null
   target_price: number | null; sl_price: number | null
-  status: 'OPEN' | 'COMPLETE' | 'CANCELLED'; pnl: number | null; notes: string | null
+  status: 'PENDING' | 'OPEN' | 'COMPLETE' | 'CANCELLED'
+  order_type: string
+  pnl: number | null; notes: string | null
   created_at: string; closed_at: string | null
 }
 export interface PnLSummary {

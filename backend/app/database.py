@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy import text
 from app.config import settings
 
 engine = create_async_engine(settings.database_url, echo=False)
@@ -15,3 +16,7 @@ async def get_db():
 async def init_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        try:
+            await conn.execute(text("ALTER TABLE paper_orders ADD COLUMN order_type VARCHAR DEFAULT 'MARKET'"))
+        except Exception:
+            pass

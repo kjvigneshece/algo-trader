@@ -8,6 +8,7 @@ class OrderSide(str, enum.Enum):
     SELL = "SELL"
 
 class OrderStatus(str, enum.Enum):
+    PENDING = "PENDING"
     OPEN = "OPEN"
     COMPLETE = "COMPLETE"
     CANCELLED = "CANCELLED"
@@ -24,6 +25,7 @@ class PaperOrder(Base):
     target_price = Column(Float, nullable=True)
     sl_price = Column(Float, nullable=True)
     status = Column(SAEnum(OrderStatus), default=OrderStatus.OPEN)
+    order_type = Column(String, default='MARKET', server_default='MARKET')
     pnl = Column(Float, nullable=True)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

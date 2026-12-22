@@ -5,11 +5,37 @@ from sqlalchemy import select, func
 from app.models import PaperOrder, OrderSide, OrderStatus
 
 
+async def execute_pending_orders(db, symbol: str, current_price: float) -> List[dict]:
+    r = await db.execute(
+        select(PaperOrder).where(PaperOrder.symbol == symbol, PaperOrder.status == OrderStatus.PENDING)
+    )
+    activated = []
+    for order in r.scalars().all():
+        triggered = False
+        if order.side == OrderSide.BUY and current_price <= order.entry_price:
+            triggered = True
+        elif order.side == OrderSide.SELL and current_price >= order.entry_price:
+            triggered = True
+        if triggered:
+            order.status = OrderStatus.OPEN
+            await db.commit()
+            await db.refresh(order)
+            activated.append(_to_dict(order))
+    return activated
+
+
 async def place_order(db, symbol, instrument_type, side, quantity, entry_price,
-                       target_price=None, sl_price=None, notes=None) -> dict:
+                       target_price=None, sl_price=None, notes=None,
+                       order_type='MARKET', current_price=None) -> dict:
+    if order_type == 'MARKET':
+        actual_entry = current_price if current_price else entry_price
+        status = OrderStatus.OPEN
+    else:
+        actual_entry = entry_price
+        status = OrderStatus.PENDING
     order = PaperOrder(symbol=symbol, instrument_type=instrument_type, side=OrderSide(side),
-                        quantity=quantity, entry_price=entry_price, target_price=target_price,
-                        sl_price=sl_price, notes=notes, status=OrderStatus.OPEN)
+                        quantity=quantity, entry_price=actual_entry, target_price=target_price,
+                        sl_price=sl_price, notes=notes, status=status, order_type=order_type)
     db.add(order)
     await db.commit()
     await db.refresh(order)
@@ -34,15 +60,19 @@ async def close_order(db, order_id, exit_price) -> dict:
 async def cancel_order(db, order_id) -> dict:
     r = await db.execute(select(PaperOrder).where(PaperOrder.id == order_id))
     order = r.scalar_one_or_none()
-    if not order or order.status != OrderStatus.OPEN:
-        return {"error": "Order not found or not open"}
+    if not order or order.status not in (OrderStatus.OPEN, OrderStatus.PENDING):
+        return {"error": "Order not found or cannot be cancelled"}
     order.status = OrderStatus.CANCELLED
     await db.commit()
     return _to_dict(order)
 
 
 async def get_open_orders(db) -> List[dict]:
-    r = await db.execute(select(PaperOrder).where(PaperOrder.status == OrderStatus.OPEN).order_by(PaperOrder.created_at.desc()))
+    r = await db.execute(
+        select(PaperOrder)
+        .where(PaperOrder.status.in_([OrderStatus.OPEN, OrderStatus.PENDING]))
+        .order_by(PaperOrder.created_at.desc())
+    )
     return [_to_dict(o) for o in r.scalars().all()]
 
 
@@ -54,7 +84,6 @@ async def get_todays_orders(db) -> List[dict]:
 
 
 async def get_orders_by_range(db, from_date: str, to_date: str) -> List[dict]:
-    # func.date() extracts the date portion in SQLite, avoiding all tz/naive issues
     r = await db.execute(
         select(PaperOrder)
         .where(
@@ -71,13 +100,14 @@ async def get_pnl_summary(db) -> dict:
     closed = [o for o in orders if o["status"] == "COMPLETE"]
     realized = sum(o["pnl"] or 0 for o in closed)
     winners = [o for o in closed if (o["pnl"] or 0) > 0]
-    return {"realized_pnl": round(realized, 2), "open_positions": len([o for o in orders if o["status"]=="OPEN"]),
-            "total_trades": len(closed), "winning_trades": len(winners), "losing_trades": len(closed)-len(winners)}
+    return {"realized_pnl": round(realized, 2), "open_positions": len([o for o in orders if o["status"] == "OPEN"]),
+            "total_trades": len(closed), "winning_trades": len(winners), "losing_trades": len(closed) - len(winners)}
 
 
 async def check_sl_target(db, symbol, current_price) -> List[dict]:
+    activated = await execute_pending_orders(db, symbol, current_price)
+    result = [{"trigger": "LIMIT_EXECUTED", **a} for a in activated]
     r = await db.execute(select(PaperOrder).where(PaperOrder.symbol == symbol, PaperOrder.status == OrderStatus.OPEN))
-    triggered = []
     for order in r.scalars().all():
         reason = None
         if order.side == OrderSide.BUY:
@@ -89,14 +119,15 @@ async def check_sl_target(db, symbol, current_price) -> List[dict]:
         if reason:
             closed = await close_order(db, order.id, current_price)
             closed["trigger"] = reason
-            triggered.append(closed)
-    return triggered
+            result.append(closed)
+    return result
 
 
 def _to_dict(o: PaperOrder) -> dict:
     return {"id": o.id, "symbol": o.symbol, "instrument_type": o.instrument_type,
             "side": o.side.value, "quantity": o.quantity, "entry_price": o.entry_price,
             "exit_price": o.exit_price, "target_price": o.target_price, "sl_price": o.sl_price,
-            "status": o.status.value, "pnl": o.pnl, "notes": o.notes,
+            "status": o.status.value, "order_type": getattr(o, 'order_type', 'MARKET') or 'MARKET',
+            "pnl": o.pnl, "notes": o.notes,
             "created_at": o.created_at.isoformat() if o.created_at else None,
             "closed_at": o.closed_at.isoformat() if o.closed_at else None}

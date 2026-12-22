@@ -8,7 +8,6 @@ const API = import.meta.env.VITE_API_URL || ''
 export function useOrders() {
   const { setOpenOrders, setTodaysOrders, setPnlSummary, setSymbolQuotes } = useTraderStore()
 
-  // Fetch order lists + live quotes for every open symbol
   const refresh = useCallback(async () => {
     try {
       const [open, today, pnl] = await Promise.all([
@@ -36,8 +35,6 @@ export function useOrders() {
     }
   }, [setOpenOrders, setTodaysOrders, setPnlSummary, setSymbolQuotes])
 
-  // Check SL/target for all open positions using latest cached quotes.
-  // Runs separately from refresh so a failure here never breaks positions display.
   const checkSl = useCallback(async () => {
     const { openOrders, symbolQuotes } = useTraderStore.getState()
     if (!openOrders.length) return
@@ -47,7 +44,6 @@ export function useOrders() {
 
     await Promise.allSettled(syms.map(async (sym) => {
       let price = symbolQuotes[sym]
-      // If no cached price, fetch fresh
       if (!price) {
         try {
           const r = await axios.get(`${API}/api/market/quote/${sym}`)
@@ -62,8 +58,13 @@ export function useOrders() {
         if (Array.isArray(r.data) && r.data.length > 0) {
           triggered = true
           r.data.forEach((t: any) => {
-            const label = t.trigger === 'TARGET_HIT' ? 'Target hit' : 'Stop loss hit'
-            toast.success(`${label}: ${t.symbol} closed @ ₹${t.exit_price}`, { duration: 5000 })
+            if (t.trigger === 'TARGET_HIT') {
+              toast.success(`Target hit: ${t.symbol} closed @ ₹${t.exit_price}`, { duration: 5000 })
+            } else if (t.trigger === 'SL_HIT') {
+              toast.error(`Stop loss hit: ${t.symbol} closed @ ₹${t.exit_price}`, { duration: 5000 })
+            } else if (t.trigger === 'LIMIT_EXECUTED') {
+              toast.success(`Limit order active: ${t.symbol} @ ₹${t.entry_price}`, { duration: 5000 })
+            }
           })
         }
       } catch {}
@@ -75,10 +76,12 @@ export function useOrders() {
   const placeOrder = useCallback(async (data: {
     symbol: string; instrument_type: string; side: string; quantity: number
     entry_price: number; target_price?: number; sl_price?: number
+    order_type?: string; current_price?: number
   }) => {
     try {
       await axios.post(`${API}/api/trade/order`, data)
-      toast.success(`${data.side} order placed for ${data.symbol}`)
+      const label = data.order_type === 'LIMIT' ? 'Limit order placed' : `${data.side} order placed`
+      toast.success(`${label} for ${data.symbol}`)
       await refresh()
     } catch (e: any) { toast.error(e?.response?.data?.detail || 'Order failed') }
   }, [refresh])

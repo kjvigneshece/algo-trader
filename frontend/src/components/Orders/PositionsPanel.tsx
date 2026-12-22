@@ -25,7 +25,7 @@ interface Props {
   showTradeForm: boolean
   tradeDefaults: { dir?: 'CE' | 'PE'; entry?: number; target?: number; sl?: number }
   onFormClose: () => void
-  mode?: 'bar' | 'sidebar'   // bar = bottom panel (mobile), sidebar = right column (desktop)
+  mode?: 'bar' | 'sidebar'
 }
 
 export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, onFormClose, mode = 'bar' }: Props) {
@@ -36,23 +36,24 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
 
   useEffect(() => {
     refresh()
-    const slTimer      = setInterval(checkSl,  15_000)  // SL/target check every 15s
-    const refreshTimer = setInterval(refresh,  60_000)  // quote refresh every 60s
+    const slTimer      = setInterval(checkSl,  15_000)
+    const refreshTimer = setInterval(refresh,  60_000)
     return () => { clearInterval(slTimer); clearInterval(refreshTimer) }
   }, [])
 
-  // Auto-switch to orders tab when trade form is triggered
   useEffect(() => {
     if (showTradeForm) setTab('orders')
   }, [showTradeForm])
 
-  const totalActivePnl = openOrders.reduce((sum, o) => sum + getLivePnl(o, symbolQuotes), 0)
+  const livePositions = openOrders.filter(o => o.status === 'OPEN')
+  const pendingOrders = openOrders.filter(o => o.status === 'PENDING')
+  const totalActivePnl = livePositions.reduce((sum, o) => sum + getLivePnl(o, symbolQuotes), 0)
 
   const TABS = [
     { key: 'ai'        as Tab, label: 'AI Analysis', icon: <BrainCircuit className="w-3.5 h-3.5" /> },
     { key: 'options'   as Tab, label: 'Options',     icon: <Layers className="w-3.5 h-3.5" /> },
-    { key: 'positions' as Tab, label: 'Positions',   icon: <Briefcase className="w-3.5 h-3.5" />, count: openOrders.length },
-    { key: 'orders'    as Tab, label: 'Orders',      icon: <List className="w-3.5 h-3.5" />,     count: openOrders.length },
+    { key: 'positions' as Tab, label: 'Positions',   icon: <Briefcase className="w-3.5 h-3.5" />, count: livePositions.length },
+    { key: 'orders'    as Tab, label: 'Orders',      icon: <List className="w-3.5 h-3.5" />,     count: pendingOrders.length },
   ]
 
   if (collapsed && mode === 'bar') {
@@ -70,7 +71,7 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
             </button>
           ))}
         </div>
-        {openOrders.length > 0 && (
+        {livePositions.length > 0 && (
           <span className={`text-xs font-bold ml-auto mr-2 ${totalActivePnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
             {totalActivePnl >= 0 ? '+' : ''}₹{totalActivePnl.toFixed(2)}
           </span>
@@ -111,7 +112,7 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
           </button>
         ))}
         <div className="ml-auto flex items-center gap-1 pr-1">
-          {openOrders.length > 0 && (
+          {livePositions.length > 0 && (
             <span className={`text-xs font-bold mr-2 ${totalActivePnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
               {totalActivePnl >= 0 ? '+' : ''}₹{totalActivePnl.toFixed(2)}
             </span>
@@ -140,10 +141,10 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
 
         {tab === 'positions' && (
           <div className="h-full overflow-y-auto px-3 py-2">
-            {openOrders.length === 0
+            {livePositions.length === 0
               ? <p className="text-gray-600 text-xs text-center py-6">No open positions</p>
               : <div className="space-y-2">
-                  {openOrders.map(order => {
+                  {livePositions.map(order => {
                     const ltp = getLtp(order, symbolQuotes)
                     const pnl = getLivePnl(order, symbolQuotes)
                     const roe = order.entry_price > 0
@@ -194,8 +195,9 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
 
         {tab === 'orders' && (
           <div className="h-full overflow-y-auto px-3 py-2">
-            {showTradeForm
-              ? <OrderBook
+            {showTradeForm && (
+              <div className="mb-3">
+                <OrderBook
                   showForm={true}
                   defaultDir={tradeDefaults.dir}
                   defaultEntry={tradeDefaults.entry}
@@ -203,10 +205,43 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
                   defaultSl={tradeDefaults.sl}
                   onFormClose={onFormClose}
                 />
-              : <div className="flex flex-col items-center justify-center py-10 gap-2 text-center">
+              </div>
+            )}
+            {pendingOrders.length > 0
+              ? <div className="space-y-2">
+                  <p className="text-gray-500 text-xs mb-2">Pending Limit Orders</p>
+                  {pendingOrders.map(order => (
+                    <div key={order.id} className="bg-gray-800 rounded-lg p-2.5 text-xs border border-yellow-900/40">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-white text-sm">{order.symbol}</span>
+                          <span className={`px-1.5 py-0.5 rounded font-semibold ${order.side === 'BUY' ? 'bg-green-900/60 text-green-300' : 'bg-red-900/60 text-red-300'}`}>
+                            {order.side}
+                          </span>
+                          <span className="bg-yellow-900/60 text-yellow-300 px-1.5 py-0.5 rounded font-semibold">LIMIT</span>
+                        </div>
+                        <button onClick={() => cancelOrder(order.id)}
+                          className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs text-red-400">
+                          Cancel
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-x-3 text-gray-400">
+                        <span>Qty: <span className="text-white">{order.quantity}</span></span>
+                        <span>Trigger: <span className="text-yellow-300">₹{order.entry_price.toLocaleString('en-IN')}</span></span>
+                        <span>TGT: <span className="text-green-400">{order.target_price ? `₹${order.target_price}` : '—'}</span></span>
+                      </div>
+                      <p className="text-yellow-600 text-xs mt-1">
+                        Executes when price {order.side === 'BUY' ? 'drops to' : 'rises to'} ₹{order.entry_price}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              : !showTradeForm && (
+                <div className="flex flex-col items-center justify-center py-10 gap-2 text-center">
                   <p className="text-gray-500 text-xs">No pending orders</p>
                   <p className="text-gray-700 text-xs">Use AI Analysis or Options to place a trade</p>
                 </div>
+              )
             }
           </div>
         )}
