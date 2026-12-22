@@ -159,14 +159,6 @@ export default function Dashboard() {
       symbol={selectedSymbol} interval={selectedInterval} orders={chartOrders} />
   )
 
-  const panel = (
-    <PositionsPanel
-      onTrade={handleAITrade}
-      showTradeForm={showTradeForm}
-      tradeDefaults={tradeDefaults}
-      onFormClose={() => setShowTradeForm(false)}
-    />
-  )
 
   return (
     <div className="h-full flex flex-col bg-gray-950 overflow-hidden">
@@ -184,17 +176,31 @@ export default function Dashboard() {
         {intervalButtons('')}
       </div>
 
-      {/* Mobile layout */}
+      {/* Mobile layout: chart top, panel below */}
       <div className="flex flex-col flex-1 overflow-y-auto md:hidden">
         <div className="h-52 shrink-0 p-2">{chart}</div>
-        {panel}
+        <PositionsPanel
+          onTrade={handleAITrade}
+          showTradeForm={showTradeForm}
+          tradeDefaults={tradeDefaults}
+          onFormClose={() => setShowTradeForm(false)}
+          mode="bar"
+        />
       </div>
 
-      {/* Desktop layout */}
-      <div className="hidden md:flex flex-1 overflow-hidden p-2">
-        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-          <div className="flex-1 min-h-0">{chart}</div>
-          {panel}
+      {/* Desktop layout: chart left, panel right */}
+      <div className="hidden md:flex flex-1 overflow-hidden gap-2 p-2">
+        <div className="flex-1 min-w-0 overflow-hidden">
+          {chart}
+        </div>
+        <div className="w-80 flex-shrink-0 overflow-hidden rounded-xl">
+          <PositionsPanel
+            onTrade={handleAITrade}
+            showTradeForm={showTradeForm}
+            tradeDefaults={tradeDefaults}
+            onFormClose={() => setShowTradeForm(false)}
+            mode="sidebar"
+          />
         </div>
       </div>
     </div>

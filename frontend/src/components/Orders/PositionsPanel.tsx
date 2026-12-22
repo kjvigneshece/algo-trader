@@ -25,9 +25,10 @@ interface Props {
   showTradeForm: boolean
   tradeDefaults: { dir?: 'CE' | 'PE'; entry?: number; target?: number; sl?: number }
   onFormClose: () => void
+  mode?: 'bar' | 'sidebar'   // bar = bottom panel (mobile), sidebar = right column (desktop)
 }
 
-export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, onFormClose }: Props) {
+export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, onFormClose, mode = 'bar' }: Props) {
   const { openOrders, symbolQuotes } = useTraderStore()
   const { refresh, closeOrder, cancelOrder } = useOrders()
   const [tab, setTab] = useState<Tab>('ai')
@@ -49,7 +50,7 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
     { key: 'orders'    as Tab, label: 'Orders',      icon: <List className="w-3.5 h-3.5" />,     count: openOrders.length },
   ]
 
-  if (collapsed) {
+  if (collapsed && mode === 'bar') {
     return (
       <div className="bg-gray-900 border-t border-gray-800 px-3 py-2 flex items-center gap-3 shrink-0">
         <div className="flex gap-1">
@@ -76,8 +77,16 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
     )
   }
 
+  const isSidebar = mode === 'sidebar'
+
   return (
-    <div className="bg-gray-900 border-t border-gray-800 flex flex-col shrink-0" style={{ height: '300px' }}>
+    <div className={`bg-gray-900 flex flex-col ${
+      isSidebar
+        ? 'h-full border-l border-gray-800 rounded-xl overflow-hidden'
+        : 'border-t border-gray-800 shrink-0'
+    }`}
+      style={!isSidebar ? { height: '300px' } : undefined}
+    >
       {/* Tab bar */}
       <div className="flex items-center px-2 pt-1 shrink-0 border-b border-gray-800">
         {TABS.map(t => (
@@ -103,7 +112,9 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
             </span>
           )}
           <button onClick={refresh} className="p-1 text-gray-500 hover:text-gray-300"><RefreshCw className="w-3 h-3" /></button>
-          <button onClick={() => setCollapsed(true)} className="p-1 text-gray-500 hover:text-gray-300"><ChevronDown className="w-4 h-4" /></button>
+          {!isSidebar && (
+            <button onClick={() => setCollapsed(true)} className="p-1 text-gray-500 hover:text-gray-300"><ChevronDown className="w-4 h-4" /></button>
+          )}
         </div>
       </div>
 

@@ -13,7 +13,6 @@ interface Props {
 
 const INTRADAY = new Set(['1m', '5m', '15m', '30m'])
 
-// Opening Range: first 15 min of NSE session (9:15–9:30 AM IST = 03:45–04:00 UTC)
 function getOrb(candles: Candle[], interval: string) {
   if (!INTRADAY.has(interval)) return null
   const istNow = new Date(Date.now() + 330 * 60_000)
@@ -27,24 +26,36 @@ function getOrb(candles: Candle[], interval: string) {
   }
 }
 
+// Ensure UTC interpretation — SQLite may return naive timestamps without 'Z'
+function parseTs(s: string | null | undefined): number | null {
+  if (!s) return null
+  const utc = /[Zz]|[+-]\d{2}:?\d{2}$/.test(s) ? s : s + 'Z'
+  const ms = new Date(utc).getTime()
+  return isNaN(ms) ? null : ms / 1000
+}
+
+type IndKey = 'bb' | 'ema20' | 'ema50' | 'vwap'
+
 export default function LiveChart({ candles, indicators, symbol, interval, orders }: Props) {
   const containerRef    = useRef<HTMLDivElement>(null)
   const chartRef        = useRef<any>(null)
   const candleSeriesRef = useRef<any>(null)
   const volSeriesRef    = useRef<any>(null)
-  const priceLineRefs   = useRef<any[]>([])
   const orbLineRefs     = useRef<any[]>([])
-  // Indicator series — created once, updated each time
   const bbURef   = useRef<any>(null)
   const bbMRef   = useRef<any>(null)
   const bbLRef   = useRef<any>(null)
   const ema20Ref = useRef<any>(null)
   const ema50Ref = useRef<any>(null)
   const vwapRef  = useRef<any>(null)
+
   const [fullscreen, setFullscreen] = useState(false)
+  const [vis, setVis] = useState<Record<IndKey, boolean>>({ bb: false, ema20: false, ema50: false, vwap: false })
 
   const sorted = useMemo(() => [...candles].sort((a, b) => a.time - b.time), [candles])
   const orb    = useMemo(() => getOrb(sorted, interval), [sorted, interval])
+
+  const toggleInd = (k: IndKey) => setVis(v => ({ ...v, [k]: !v[k] }))
 
   // ── Create chart once ────────────────────────────────────────────────────
   useEffect(() => {
@@ -52,22 +63,22 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
     const chart = createChart(containerRef.current, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: '#0a0e1a' },
+        background: { type: ColorType.Solid, color: '#0f1117' },
         textColor: '#94a3b8',
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: '#1e293b' },
+        vertLines: { color: 'rgba(255,255,255,0.04)' },
         horzLines: { visible: false },
       },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: {
-        borderColor: '#334155',
+        borderColor: '#1e293b',
         scaleMargins: { top: 0.08, bottom: 0.12 },
         textColor: '#cbd5e1',
       },
       timeScale: {
-        borderColor: '#2d3a4f',
+        borderColor: '#1e293b',
         timeVisible: true,
         secondsVisible: false,
         barSpacing: 10,
@@ -77,12 +88,12 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
     chartRef.current = chart
 
     const candleSeries = chart.addCandlestickSeries({
-      upColor:        '#26a69a',
-      downColor:      '#ef5350',
-      borderUpColor:  '#26a69a',
-      borderDownColor:'#ef5350',
-      wickUpColor:    '#26a69a',
-      wickDownColor:  '#ef5350',
+      upColor:         '#089981',
+      downColor:       '#f23645',
+      borderUpColor:   '#089981',
+      borderDownColor: '#f23645',
+      wickUpColor:     '#089981',
+      wickDownColor:   '#f23645',
       priceLineVisible: false,
     })
     candleSeriesRef.current = candleSeries
@@ -98,126 +109,113 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
     return () => { chart.remove() }
   }, [])
 
-  // Reset view when symbol changes
+  // Reset zoom when symbol changes
   useEffect(() => {
     chartRef.current?.timeScale().fitContent()
   }, [symbol])
 
-  // ── Candles + indicators + ORB lines ────────────────────────────────────
+  // ── Candles + volume + indicators + ORB lines ───────────────────────────
   useEffect(() => {
     if (!candleSeriesRef.current || sorted.length === 0) return
 
     candleSeriesRef.current.setData(
       sorted.map(c => ({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close }))
     )
-    if (volSeriesRef.current)
-      volSeriesRef.current.setData(
-        sorted.map(c => ({
-          time:  c.time,
-          value: c.volume,
-          color: c.close >= c.open ? 'rgba(38,166,154,0.35)' : 'rgba(239,83,80,0.35)',
-        }))
-      )
+    volSeriesRef.current?.setData(
+      sorted.map(c => ({
+        time: c.time, value: c.volume,
+        color: c.close >= c.open ? 'rgba(8,153,129,0.3)' : 'rgba(242,54,69,0.3)',
+      }))
+    )
 
     if (indicators && chartRef.current) {
-      if (indicators.bb_series?.length) {
-        if (!bbURef.current) {
-          bbURef.current = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.55)', lineWidth: 1, priceLineVisible: false })
-          bbMRef.current = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.3)',  lineWidth: 1, lineStyle: 2, priceLineVisible: false })
-          bbLRef.current = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.55)', lineWidth: 1, priceLineVisible: false })
+      // Helper to toggle a single-line series
+      const toggleSeries = (
+        ref: React.MutableRefObject<any>,
+        on: boolean,
+        opts: object,
+        data: any[],
+        valKey: string
+      ) => {
+        if (on && data.length) {
+          if (!ref.current) ref.current = chartRef.current.addLineSeries(opts)
+          ref.current.applyOptions({ visible: true })
+          ref.current.setData(data.map((x: any) => ({ time: x.time, value: x[valKey] })))
+        } else if (ref.current) {
+          ref.current.applyOptions({ visible: false })
         }
+      }
+
+      // BB (3 series)
+      if (vis.bb && indicators.bb_series?.length) {
+        if (!bbURef.current) {
+          bbURef.current = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.8)', lineWidth: 1, priceLineVisible: false })
+          bbMRef.current = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.4)', lineWidth: 1, lineStyle: 2, priceLineVisible: false })
+          bbLRef.current = chartRef.current.addLineSeries({ color: 'rgba(99,102,241,0.8)', lineWidth: 1, priceLineVisible: false })
+        }
+        bbURef.current.applyOptions({ visible: true })
+        bbMRef.current?.applyOptions({ visible: true })
+        bbLRef.current?.applyOptions({ visible: true })
         bbURef.current.setData(indicators.bb_series.map((x: any) => ({ time: x.time, value: x.bb_upper })))
-        bbMRef.current.setData(indicators.bb_series.map((x: any) => ({ time: x.time, value: x.bb_mid })))
-        bbLRef.current.setData(indicators.bb_series.map((x: any) => ({ time: x.time, value: x.bb_lower })))
+        bbMRef.current?.setData(indicators.bb_series.map((x: any) => ({ time: x.time, value: x.bb_mid })))
+        bbLRef.current?.setData(indicators.bb_series.map((x: any) => ({ time: x.time, value: x.bb_lower })))
+      } else if (bbURef.current) {
+        bbURef.current.applyOptions({ visible: false })
+        bbMRef.current?.applyOptions({ visible: false })
+        bbLRef.current?.applyOptions({ visible: false })
       }
-      if (indicators.ema20_series?.length) {
-        if (!ema20Ref.current)
-          ema20Ref.current = chartRef.current.addLineSeries({ color: '#f59e0b', lineWidth: 1, priceLineVisible: false })
-        ema20Ref.current.setData(indicators.ema20_series.map((x: any) => ({ time: x.time, value: x.ema20 })))
-      }
-      if (indicators.ema50_series?.length) {
-        if (!ema50Ref.current)
-          ema50Ref.current = chartRef.current.addLineSeries({ color: '#3b82f6', lineWidth: 1, priceLineVisible: false })
-        ema50Ref.current.setData(indicators.ema50_series.map((x: any) => ({ time: x.time, value: x.ema50 })))
-      }
-      if (indicators.vwap_series?.length) {
-        if (!vwapRef.current)
-          vwapRef.current = chartRef.current.addLineSeries({ color: '#a78bfa', lineWidth: 1, lineStyle: 1, priceLineVisible: false })
-        vwapRef.current.setData(indicators.vwap_series.map((x: any) => ({ time: x.time, value: x.vwap })))
-      }
+
+      toggleSeries(ema20Ref, vis.ema20, { color: '#f59e0b', lineWidth: 1, priceLineVisible: false }, indicators.ema20_series || [], 'ema20')
+      toggleSeries(ema50Ref, vis.ema50, { color: '#3b82f6', lineWidth: 1, priceLineVisible: false }, indicators.ema50_series || [], 'ema50')
+      toggleSeries(vwapRef,  vis.vwap,  { color: '#a78bfa', lineWidth: 1, lineStyle: 1, priceLineVisible: false }, indicators.vwap_series || [], 'vwap')
     }
 
-    // Opening Range lines
+    // ORB lines — axisLabelVisible:true shows highlighted price on right axis
     orbLineRefs.current.forEach(pl => { try { candleSeriesRef.current.removePriceLine(pl) } catch {} })
     orbLineRefs.current = []
     if (orb) {
       orbLineRefs.current.push(
         candleSeriesRef.current.createPriceLine({
-          price: orb.high, color: '#fbbf24', lineWidth: 1,
-          lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: 'ORB High',
+          price: orb.high, color: '#f59e0b', lineWidth: 1,
+          lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: 'ORB H',
         }),
         candleSeriesRef.current.createPriceLine({
           price: orb.low, color: '#fb923c', lineWidth: 1,
-          lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: 'ORB Low',
+          lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: 'ORB L',
         })
       )
     }
 
     chartRef.current?.timeScale().fitContent()
-  }, [sorted, indicators, orb])
-
-  // ── Trade price lines (entry / target / SL / exit) ───────────────────────
-  useEffect(() => {
-    if (!candleSeriesRef.current) return
-    priceLineRefs.current.forEach(pl => { try { candleSeriesRef.current.removePriceLine(pl) } catch {} })
-    priceLineRefs.current = []
-    if (!orders?.length) return
-    const lines: any[] = []
-    for (const order of orders) {
-      const isOpen = order.status === 'OPEN'
-      lines.push(candleSeriesRef.current.createPriceLine({
-        price: order.entry_price,
-        color: isOpen ? '#22c55e' : '#64748b',
-        lineWidth: isOpen ? 2 : 1,
-        lineStyle: LineStyle.Solid,
-        axisLabelVisible: false,
-        title: `${order.side} Entry`,
-      }))
-      if (isOpen) {
-        if (order.target_price) lines.push(candleSeriesRef.current.createPriceLine({ price: order.target_price, color: '#4ade80', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: 'Target' }))
-        if (order.sl_price)     lines.push(candleSeriesRef.current.createPriceLine({ price: order.sl_price,     color: '#f87171', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: 'SL' }))
-      } else if (order.exit_price) {
-        lines.push(candleSeriesRef.current.createPriceLine({ price: order.exit_price, color: '#60a5fa', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: 'Exit' }))
-      }
-    }
-    priceLineRefs.current = lines
-  }, [orders])
+  }, [sorted, indicators, orb, vis])
 
   // ── Buy / sell / exit arrow markers ─────────────────────────────────────
   useEffect(() => {
     if (!candleSeriesRef.current || !sorted.length) return
     const markers: any[] = []
     for (const order of (orders || [])) {
-      const entryTs = order.created_at ? new Date(order.created_at).getTime() / 1000 : null
+      const entryTs = parseTs(order.created_at)
       if (entryTs !== null) {
         const n = sorted.reduce((b, c) => Math.abs(c.time - entryTs) < Math.abs(b.time - entryTs) ? c : b)
         markers.push({
           time: n.time,
           position: order.side === 'BUY' ? 'belowBar' : 'aboveBar',
           shape:    order.side === 'BUY' ? 'arrowUp'  : 'arrowDown',
-          color:    order.side === 'BUY' ? '#22c55e'  : '#ef4444',
-          text:     order.side === 'BUY' ? 'B'        : 'S',
+          color:    order.side === 'BUY' ? '#089981'  : '#f23645',
+          text:     order.side === 'BUY' ? '▲ Buy'    : '▼ Sell',
           size: 1,
         })
       }
       if (order.closed_at && order.exit_price != null) {
-        const exitTs = new Date(order.closed_at).getTime() / 1000
-        const n = sorted.reduce((b, c) => Math.abs(c.time - exitTs) < Math.abs(b.time - exitTs) ? c : b)
-        markers.push({
-          time: n.time,
-          position: order.side === 'BUY' ? 'aboveBar' : 'belowBar',
-          shape: 'circle', color: '#60a5fa', text: 'X', size: 1,
-        })
+        const exitTs = parseTs(order.closed_at)
+        if (exitTs !== null) {
+          const n = sorted.reduce((b, c) => Math.abs(c.time - exitTs) < Math.abs(b.time - exitTs) ? c : b)
+          markers.push({
+            time: n.time,
+            position: order.side === 'BUY' ? 'aboveBar' : 'belowBar',
+            shape: 'circle', color: '#60a5fa', text: '● Exit', size: 1,
+          })
+        }
       }
     }
     markers.sort((a, b) => (a.time as number) - (b.time as number))
@@ -231,35 +229,38 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
     return () => window.removeEventListener('keydown', handler)
   }, [fullscreen])
 
+  const IND_BTNS: { key: IndKey; label: string; on: string; off: string }[] = [
+    { key: 'bb',    label: 'BB',    on: 'text-indigo-300 bg-indigo-900/50 ring-1 ring-indigo-700', off: 'text-gray-500 hover:text-gray-300 hover:bg-gray-800' },
+    { key: 'ema20', label: 'EMA20', on: 'text-yellow-300 bg-yellow-900/50 ring-1 ring-yellow-700', off: 'text-gray-500 hover:text-gray-300 hover:bg-gray-800' },
+    { key: 'ema50', label: 'EMA50', on: 'text-blue-300 bg-blue-900/50 ring-1 ring-blue-700',       off: 'text-gray-500 hover:text-gray-300 hover:bg-gray-800' },
+    { key: 'vwap',  label: 'VWAP',  on: 'text-purple-300 bg-purple-900/50 ring-1 ring-purple-700', off: 'text-gray-500 hover:text-gray-300 hover:bg-gray-800' },
+  ]
+
   return (
-    <div className={`bg-gray-950 overflow-hidden flex flex-col ${
+    <div className={`bg-[#0f1117] overflow-hidden flex flex-col ${
       fullscreen ? 'fixed inset-0 z-50' : 'rounded-xl h-full'
     }`}>
-      {/* Header */}
-      <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-900 border-b border-gray-800 shrink-0">
-        <span className="font-bold text-white text-sm">{symbol}</span>
-        <span className="text-xs text-gray-500 mr-1">{interval}</span>
-        <div className="flex gap-2 text-xs items-center flex-wrap">
-          <span className="text-yellow-400">EMA20</span>
-          <span className="text-blue-400">EMA50</span>
-          <span className="text-indigo-400">BB</span>
-          <span className="text-purple-400">VWAP</span>
-          {orb && (
-            <>
-              <span className="text-amber-400">ORB-H</span>
-              <span className="text-orange-400">ORB-L</span>
-            </>
-          )}
-          {orders?.some(o => o.status === 'OPEN') && (
-            <>
-              <span className="text-green-400">Entry/Tgt</span>
-              <span className="text-red-400">SL</span>
-            </>
+      {/* Toolbar */}
+      <div className="flex items-center gap-2 px-3 py-1.5 bg-[#131722] border-b border-gray-800 shrink-0">
+        <span className="font-semibold text-white text-sm">{symbol}</span>
+        <span className="text-xs text-gray-500 border-r border-gray-700 pr-2 mr-1">{interval}</span>
+        <div className="flex gap-1 items-center">
+          {IND_BTNS.map(b => (
+            <button
+              key={b.key}
+              onClick={() => toggleInd(b.key)}
+              className={`px-1.5 py-0.5 rounded text-xs font-medium transition-all ${vis[b.key] ? b.on : b.off}`}
+            >
+              {b.label}
+            </button>
+          ))}
+          {orb && INTRADAY.has(interval) && (
+            <span className="px-1.5 py-0.5 rounded text-xs text-amber-400/80 bg-amber-900/20 ml-1">ORB</span>
           )}
         </div>
         <button
           onClick={() => setFullscreen(f => !f)}
-          className="ml-auto p-1 rounded text-gray-400 hover:text-white hover:bg-gray-700 transition-colors"
+          className="ml-auto p-1 rounded text-gray-500 hover:text-white hover:bg-gray-700 transition-colors"
           title={fullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen'}
         >
           {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
