@@ -189,9 +189,8 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
 
         {tab === 'orders' && (
           <div className="h-full overflow-y-auto px-3 py-2">
-            {showTradeForm && (
-              <div className="mb-3">
-                <OrderBook
+            {showTradeForm
+              ? <OrderBook
                   showForm={true}
                   defaultDir={tradeDefaults.dir}
                   defaultEntry={tradeDefaults.entry}
@@ -199,45 +198,10 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
                   defaultSl={tradeDefaults.sl}
                   onFormClose={onFormClose}
                 />
-              </div>
-            )}
-            {openOrders.length === 0
-              ? <p className="text-gray-600 text-xs text-center py-4">No open orders</p>
-              : <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-gray-500 border-b border-gray-800">
-                      {['Symbol','Side','Qty','Entry','Target','SL','LTP','PnL',''].map(h => (
-                        <th key={h} className="pb-1 pr-3 text-left font-normal whitespace-nowrap">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {openOrders.map(order => {
-                      const ltp = getLtp(order, symbolQuotes)
-                      const pnl = getLivePnl(order, symbolQuotes)
-                      return (
-                        <tr key={order.id} className="border-b border-gray-800/40">
-                          <td className="py-1 pr-3 font-bold text-white">{order.symbol}</td>
-                          <td className={`py-1 pr-3 font-semibold ${order.side === 'BUY' ? 'text-green-400' : 'text-red-400'}`}>{order.side}</td>
-                          <td className="py-1 pr-3 text-gray-300">{order.quantity}</td>
-                          <td className="py-1 pr-3 text-gray-300">₹{order.entry_price}</td>
-                          <td className="py-1 pr-3 text-green-400">{order.target_price ? `₹${order.target_price}` : '—'}</td>
-                          <td className="py-1 pr-3 text-red-400">{order.sl_price ? `₹${order.sl_price}` : '—'}</td>
-                          <td className="py-1 pr-3 text-white">₹{ltp.toLocaleString('en-IN')}</td>
-                          <td className={`py-1 pr-3 font-bold ${pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                            {pnl >= 0 ? '+' : ''}₹{pnl.toFixed(2)}
-                          </td>
-                          <td className="py-1 flex gap-1">
-                            <button onClick={() => closeOrder(order.id, ltp)}
-                              className="px-1.5 py-0.5 bg-blue-700 hover:bg-blue-600 rounded">Close</button>
-                            <button onClick={() => cancelOrder(order.id)}
-                              className="px-1.5 py-0.5 bg-gray-700 hover:bg-gray-600 rounded text-red-400">X</button>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
+              : <div className="flex flex-col items-center justify-center py-10 gap-2 text-center">
+                  <p className="text-gray-500 text-xs">No pending orders</p>
+                  <p className="text-gray-700 text-xs">Use AI Analysis or Options to place a trade</p>
+                </div>
             }
           </div>
         )}

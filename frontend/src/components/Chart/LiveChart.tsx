@@ -85,6 +85,8 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
         secondsVisible: false,
         barSpacing: 10,
         minBarSpacing: 2,
+        lockVisibleTimeRangeOnResize: true,
+        rightOffset: 12,
       },
     })
     chartRef.current = chart
@@ -191,13 +193,13 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
     // Set initial visible range once per symbol (preserve user zoom on subsequent refreshes)
     if (fittedSymbol.current !== symbol && chartRef.current) {
       fittedSymbol.current = symbol
-      const lastTime = sorted[sorted.length - 1].time
-      // Show last ~7 days for intraday, 30 days for 1h, 90 days for 1d
-      const daysBack = interval === '1d' ? 90 : interval === '1h' ? 30 : 7
-      const fromTime = lastTime - daysBack * 24 * 60 * 60
-      chartRef.current.timeScale().setVisibleRange({
-        from: Math.max(sorted[0].time, fromTime),
-        to: lastTime + 2 * 60 * 60,
+      // Show last N candles based on interval (candle-index range is more reliable than time-based)
+      const SHOW: Record<string, number> = { '1m': 390, '5m': 250, '15m': 200, '30m': 150, '1h': 120, '1d': 90 }
+      const n = SHOW[interval] ?? 200
+      const total = sorted.length
+      chartRef.current.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, total - n) - 0.5,
+        to: total - 0.5,
       })
     }
   }, [sorted, indicators, orb, vis, symbol, interval])
