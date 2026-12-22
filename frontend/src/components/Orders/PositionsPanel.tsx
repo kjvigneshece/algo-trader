@@ -30,15 +30,15 @@ interface Props {
 
 export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, onFormClose, mode = 'bar' }: Props) {
   const { openOrders, symbolQuotes } = useTraderStore()
-  const { refresh, closeOrder, cancelOrder } = useOrders()
+  const { refresh, checkSl, closeOrder, cancelOrder } = useOrders()
   const [tab, setTab] = useState<Tab>('ai')
   const [collapsed, setCollapsed] = useState(false)
 
   useEffect(() => {
     refresh()
-    // Periodic SL/target check every 15s — refresh() now also calls check-sl-target
-    const timer = setInterval(refresh, 15000)
-    return () => clearInterval(timer)
+    const slTimer      = setInterval(checkSl,  15_000)  // SL/target check every 15s
+    const refreshTimer = setInterval(refresh,  60_000)  // quote refresh every 60s
+    return () => { clearInterval(slTimer); clearInterval(refreshTimer) }
   }, [])
 
   // Auto-switch to orders tab when trade form is triggered

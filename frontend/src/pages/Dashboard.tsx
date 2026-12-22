@@ -116,23 +116,30 @@ export default function Dashboard() {
   )
 
   const symbolInfo = (
-    <div className="flex items-center gap-2 min-w-0">
+    <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
       <span className="font-bold text-white text-sm truncate">{selectedSymbol}</span>
       {quote && (
         <>
-          <span className="font-bold text-white hidden sm:inline">
-            &#8377;{quote.ltp.toLocaleString('en-IN')}
+          <span className="font-bold text-white text-sm">
+            ₹{quote.ltp.toLocaleString('en-IN')}
           </span>
-          <span className={`text-xs font-medium hidden sm:inline ${pnlChange >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+          <span className={`text-xs font-medium ${pnlChange >= 0 ? 'text-green-400' : 'text-red-400'}`}>
             {pnlChange >= 0 ? '+' : ''}{pnlChange.toFixed(2)}%
           </span>
         </>
       )}
-      <span className="flex items-center gap-1 text-xs text-gray-500 hidden sm:flex">
+      <span className="flex items-center gap-1 text-xs text-gray-500 ml-1 shrink-0">
         <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse inline-block" />
-        {lastUpdated
-          ? lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-          : 'Live'}
+        <span className="hidden sm:inline">
+          {lastUpdated
+            ? lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+            : 'Live'}
+        </span>
+        <span className="sm:hidden">
+          {lastUpdated
+            ? lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+            : 'Live'}
+        </span>
       </span>
     </div>
   )

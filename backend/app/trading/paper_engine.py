@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from app.models import PaperOrder, OrderSide, OrderStatus
 
 
@@ -54,12 +54,13 @@ async def get_todays_orders(db) -> List[dict]:
 
 
 async def get_orders_by_range(db, from_date: str, to_date: str) -> List[dict]:
-    # Use naive datetimes — SQLite stores func.now() without tz info
-    from_dt = datetime(int(from_date[:4]), int(from_date[5:7]), int(from_date[8:10]))
-    to_dt   = datetime(int(to_date[:4]),   int(to_date[5:7]),   int(to_date[8:10]), 23, 59, 59)
+    # func.date() extracts the date portion in SQLite, avoiding all tz/naive issues
     r = await db.execute(
         select(PaperOrder)
-        .where(PaperOrder.created_at >= from_dt, PaperOrder.created_at <= to_dt)
+        .where(
+            func.date(PaperOrder.created_at) >= from_date,
+            func.date(PaperOrder.created_at) <= to_date,
+        )
         .order_by(PaperOrder.created_at.desc())
     )
     return [_to_dict(o) for o in r.scalars().all()]
