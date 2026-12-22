@@ -53,7 +53,18 @@ async def get_todays_orders(db) -> List[dict]:
     return [_to_dict(o) for o in r.scalars().all()]
 
 
-async def get_pnl_summary(db) -> dict:
+async def get_orders_by_range(db, from_date: str, to_date: str) -> List[dict]:
+    from_dt = datetime(int(from_date[:4]), int(from_date[5:7]), int(from_date[8:10]), tzinfo=timezone.utc)
+    to_dt   = datetime(int(to_date[:4]),   int(to_date[5:7]),   int(to_date[8:10]), 23, 59, 59, tzinfo=timezone.utc)
+    r = await db.execute(
+        select(PaperOrder)
+        .where(PaperOrder.created_at >= from_dt, PaperOrder.created_at <= to_dt)
+        .order_by(PaperOrder.created_at.desc())
+    )
+    return [_to_dict(o) for o in r.scalars().all()]
+
+
+
     orders = await get_todays_orders(db)
     closed = [o for o in orders if o["status"] == "COMPLETE"]
     realized = sum(o["pnl"] or 0 for o in closed)

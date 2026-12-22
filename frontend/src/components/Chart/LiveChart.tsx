@@ -48,6 +48,8 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
   const ema20Ref = useRef<any>(null)
   const ema50Ref = useRef<any>(null)
   const vwapRef  = useRef<any>(null)
+  // Track whether we've set initial visible range for the current symbol
+  const fittedSymbol = useRef('')
 
   const [fullscreen, setFullscreen] = useState(false)
   const [vis, setVis] = useState<Record<IndKey, boolean>>({ bb: false, ema20: false, ema50: false, vwap: false })
@@ -109,9 +111,9 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
     return () => { chart.remove() }
   }, [])
 
-  // Reset zoom when symbol changes
+  // On symbol change: reset fit flag so next data load re-sets the view
   useEffect(() => {
-    chartRef.current?.timeScale().fitContent()
+    fittedSymbol.current = ''
   }, [symbol])
 
   // ── Candles + volume + indicators + ORB lines ───────────────────────────
@@ -186,8 +188,19 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
       )
     }
 
-    chartRef.current?.timeScale().fitContent()
-  }, [sorted, indicators, orb, vis])
+    // Set initial visible range once per symbol (preserve user zoom on subsequent refreshes)
+    if (fittedSymbol.current !== symbol && chartRef.current) {
+      fittedSymbol.current = symbol
+      const lastTime = sorted[sorted.length - 1].time
+      // Show last ~7 days for intraday, 30 days for 1h, 90 days for 1d
+      const daysBack = interval === '1d' ? 90 : interval === '1h' ? 30 : 7
+      const fromTime = lastTime - daysBack * 24 * 60 * 60
+      chartRef.current.timeScale().setVisibleRange({
+        from: Math.max(sorted[0].time, fromTime),
+        to: lastTime + 2 * 60 * 60,
+      })
+    }
+  }, [sorted, indicators, orb, vis, symbol, interval])
 
   // ── Buy / sell / exit arrow markers ─────────────────────────────────────
   useEffect(() => {
@@ -202,7 +215,7 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
           position: order.side === 'BUY' ? 'belowBar' : 'aboveBar',
           shape:    order.side === 'BUY' ? 'arrowUp'  : 'arrowDown',
           color:    order.side === 'BUY' ? '#089981'  : '#f23645',
-          text:     order.side === 'BUY' ? '▲ Buy'    : '▼ Sell',
+          text:     order.side === 'BUY' ? 'B'        : 'S',
           size: 1,
         })
       }
@@ -213,7 +226,7 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
           markers.push({
             time: n.time,
             position: order.side === 'BUY' ? 'aboveBar' : 'belowBar',
-            shape: 'circle', color: '#60a5fa', text: '● Exit', size: 1,
+            shape: 'circle', color: '#60a5fa', text: 'X', size: 1,
           })
         }
       }

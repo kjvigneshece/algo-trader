@@ -41,6 +41,10 @@ async def cancel(oid: int, db: AsyncSession = Depends(get_db)):
 async def open_orders(db: AsyncSession = Depends(get_db)):
     return await engine.get_open_orders(db)
 
+@router.get("/orders/range")
+async def orders_by_range(from_date: str, to_date: str, db: AsyncSession = Depends(get_db)):
+    return await engine.get_orders_by_range(db, from_date, to_date)
+
 @router.get("/orders/today")
 async def today(db: AsyncSession = Depends(get_db)):
     return await engine.get_todays_orders(db)
