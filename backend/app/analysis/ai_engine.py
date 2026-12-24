@@ -19,8 +19,8 @@ else:
     logger.warning("GROQ_API_KEY is NOT set - AI analysis will use rule-based fallback")
 
 # Primary model: accurate. Fallback: fast, higher rate-limit headroom.
-_MODEL_PRIMARY  = os.getenv("GROQ_MODEL",          "llama-3.3-70b-versatile")
-_MODEL_FALLBACK = os.getenv("GROQ_MODEL_FALLBACK",  "llama-3.3-70b-versatile")
+_MODEL_PRIMARY  = os.getenv("GROQ_MODEL",          "openai/gpt-oss-120b")
+_MODEL_FALLBACK = os.getenv("GROQ_MODEL_FALLBACK",  "qwen/qwen3.8-27b")
 
 _CACHE: dict = {}
 _CACHE_TTL = 600          # 10 min - reduce unnecessary API calls
