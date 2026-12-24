@@ -225,8 +225,10 @@ def get_yf_symbol(symbol: str) -> str:
 def _fetch_ohlcv(symbol: str, interval: str, period: Optional[str]) -> dict:
     yf_symbol = get_yf_symbol(symbol)
     yf_period = period or PERIOD_MAP.get(interval, "5d")
+    is_commodity = symbol.upper() in COMMODITIES
     ticker = yf.Ticker(yf_symbol)
-    df = ticker.history(period=yf_period, interval=interval)
+    # prepost=True fetches the full 23-hour globex session for commodity futures
+    df = ticker.history(period=yf_period, interval=interval, prepost=is_commodity)
     if df.empty:
         return {"error": f"No data for {symbol}", "candles": []}
     df = df.reset_index()
@@ -697,6 +699,7 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
                 interval=interval,
                 progress=False,
                 auto_adjust=True,
+                prepost=yf_symbol in ("GC=F", "SI=F", "CL=F", "NG=F"),
             )
             if not df.empty:
                 frames.append(df)

@@ -165,6 +165,10 @@ def get_historical_candles(symbol: str, interval: str,
         return pd.DataFrame()
 
 
+MCX_SYMBOLS = {"GOLD", "SILVER", "CRUDEOIL", "NATURALGAS", "COPPER", "ZINC", "LEAD",
+               "NICKEL", "ALUMINIUM", "CRUDEOILM", "SILVERM", "GOLDM", "GOLDPETAL"}
+
+
 def get_historical_chunked(symbol: str, start_date: str, end_date: str,
                             interval: str = "15m") -> pd.DataFrame:
     """Download Angel One candles in chunks per interval limits."""
@@ -177,14 +181,20 @@ def get_historical_chunked(symbol: str, start_date: str, end_date: str,
     chunk = limit_days.get(interval, 60)
     start = datetime.strptime(start_date, "%Y-%m-%d")
     end   = datetime.strptime(end_date,   "%Y-%m-%d")
+
+    # MCX commodities trade 9:00 AM – 11:55 PM IST; equities/indices 9:15 AM – 3:30 PM
+    is_mcx = symbol.upper() in MCX_SYMBOLS
+    day_start = "09:00" if is_mcx else "09:15"
+    day_end   = "23:55" if is_mcx else "15:30"
+
     frames: list = []
     cursor = start
     while cursor < end:
         chunk_end = min(cursor + timedelta(days=chunk), end)
         df = get_historical_candles(
             symbol, interval,
-            cursor.strftime("%Y-%m-%d 09:15"),
-            chunk_end.strftime("%Y-%m-%d 15:30"),
+            cursor.strftime(f"%Y-%m-%d {day_start}"),
+            chunk_end.strftime(f"%Y-%m-%d {day_end}"),
         )
         if not df.empty:
             frames.append(df)
