@@ -14,14 +14,6 @@ POLL_SECONDS = {
 _sessions: dict = {}
 
 
-def _is_market_hours() -> bool:
-    now = datetime.now(IST)
-    if now.weekday() >= 5:
-        return False
-    market_open  = now.replace(hour=9, minute=15, second=0, microsecond=0)
-    market_close = now.replace(hour=15, minute=25, second=0, microsecond=0)
-    return market_open <= now <= market_close
-
 
 def _log(symbol: str, msg: str):
     if symbol not in _sessions:
@@ -227,18 +219,13 @@ async def _run_algo(symbol: str, config: dict):
     _log(symbol, f"Algo started: paper mode | interval={interval} poll={poll_secs}s")
     try:
         while True:
-            if _is_market_hours():
-                await _run_cycle(symbol, config)
-            else:
-                _log(symbol, "Outside market hours, waiting...")
+            await _run_cycle(symbol, config)
             await asyncio.sleep(poll_secs)
     except asyncio.CancelledError:
         _log(symbol, "Algo stopped")
 
 
 async def start_algo(symbol: str, config: dict) -> dict:
-    if not _is_market_hours():
-        return {"status": "rejected", "symbol": symbol, "reason": "Market is closed. Algo can only start between 9:15 AM and 3:25 PM IST on weekdays."}
     if symbol in _sessions:
         task = _sessions[symbol].get("task")
         if task and not task.done():
