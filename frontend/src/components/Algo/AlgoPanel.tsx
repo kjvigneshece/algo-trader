@@ -9,7 +9,7 @@ export default function AlgoPanel() {
   const [symbol, setSymbol] = useState('NIFTY')
   const [quantity, setQuantity] = useState(1)
   const [minConfidence, setMinConfidence] = useState(65)
-  const [interval, setInterval] = useState('5m')
+  const [timeframe, setTimeframe] = useState('5m')
   const [validity, setValidity] = useState<'DAY' | 'CNC' | 'auto'>('DAY')
   const [zerodhaSymbol, setZerodhaSymbol] = useState('')
   const [sessions, setSessions] = useState<AlgoStatus[]>([])
@@ -61,7 +61,7 @@ export default function AlgoPanel() {
       const config: AlgoConfig = {
         symbol: symbol.toUpperCase(),
         mode,
-        interval,
+        interval: timeframe,
         quantity,
         min_confidence: minConfidence,
         validity,
@@ -173,8 +173,8 @@ export default function AlgoPanel() {
           <div>
             <label className="text-gray-500 block mb-0.5">Interval</label>
             <select
-              value={interval}
-              onChange={e => setInterval(e.target.value)}
+              value={timeframe}
+              onChange={e => setTimeframe(e.target.value)}
               className="w-full bg-gray-700 rounded px-2 py-1 text-white"
             >
               {['1m', '5m', '15m', '30m', '1h'].map(i => (
