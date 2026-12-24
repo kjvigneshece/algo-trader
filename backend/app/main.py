@@ -43,3 +43,8 @@ async def ws_quote(ws: WebSocket, symbol: str):
 
 @app.get("/health")
 async def health(): return {"status": "ok"}
+
+@app.get("/api/health/groq")
+async def groq_health():
+    from app.analysis.ai_engine import groq_status
+    return groq_status()

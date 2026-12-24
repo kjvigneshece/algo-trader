@@ -182,7 +182,7 @@ def analyze_with_groq(
     mode: str = "standard",
 ) -> dict:
     if not settings.groq_api_key:
-        logger.warning("GROQ_API_KEY not configured — using rule-based fallback")
+        logger.warning("GROQ_API_KEY not set — using rule-based fallback")
         return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
     key = _cache_key(symbol, interval, candles)
@@ -207,8 +207,12 @@ def analyze_with_groq(
         indicators=ind_str, patterns=pat_str, candles=c_str,
     )
 
-    from groq import Groq
-    client = Groq(api_key=settings.groq_api_key)
+    try:
+        from groq import Groq
+        client = Groq(api_key=settings.groq_api_key)
+    except Exception as e:
+        logger.error("Groq client init failed: %s", e)
+        return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
     # Try primary model, then fallback — each has its own block timer
     for model in [_MODEL_PRIMARY, _MODEL_FALLBACK]:
@@ -225,7 +229,6 @@ def analyze_with_groq(
             if result is None:
                 logger.warning("Model %s: unusable output (finish=%s): %r",
                                model, choice.finish_reason, (choice.message.content or "")[:300])
-                # Don't block — bad output is not a rate limit; just try fallback
                 continue
 
             result["source"] = "groq"
@@ -238,17 +241,32 @@ def analyze_with_groq(
         except Exception as e:
             status = getattr(e, "status_code", None)
             if status == 429:
-                wait = 60
-                _model_blocked[model] = time.time() + wait
-                logger.warning("Model %s rate-limited — blocked for %ds", model, wait)
+                _model_blocked[model] = time.time() + 60
+                logger.warning("Model %s rate-limited (429) — blocked 60s", model)
             else:
-                # Transient error (network, timeout) — short block so we don't hammer
                 _model_blocked[model] = time.time() + 5
                 logger.warning("Model %s error (status=%s): %s", model, status, e)
-            # Continue to next model in the loop
 
     logger.warning("All Groq models unavailable — using rule-based fallback")
     return _rule_based(symbol, current_price, indicators, patterns, trend_context)
+
+
+def groq_status() -> dict:
+    """Return current Groq configuration and block state for the health endpoint."""
+    now = time.time()
+    return {
+        "api_key_configured": bool(settings.groq_api_key),
+        "primary_model":  _MODEL_PRIMARY,
+        "fallback_model": _MODEL_FALLBACK,
+        "models": {
+            m: {
+                "blocked": now < _model_blocked.get(m, 0),
+                "unblocked_in_s": max(0, round(_model_blocked.get(m, 0) - now, 1)),
+            }
+            for m in [_MODEL_PRIMARY, _MODEL_FALLBACK]
+        },
+        "cache_entries": len(_CACHE),
+    }
 
 
 
