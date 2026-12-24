@@ -529,6 +529,42 @@ def search_symbols(query: str) -> list:
     if not query:
         return []
     q = query.upper().strip()
+
+    # Try NSE bhavcopy MCP first — full NSE universe (~1500+ symbols)
+    try:
+        # nse_lookup_symbol returns a flat list of matching ticker strings
+        result = _nse_tool_call(_NSE_MCP_BHAVCOPY, "nse_lookup_symbol", {"query": q})
+        tickers = result if isinstance(result, list) else result.get("symbols", [])
+
+        # Also try search_symbols for name-based search (returns {symbol, ...} dicts)
+        rich = _nse_tool_call(_NSE_MCP_BHAVCOPY, "search_symbols", {"query": query.strip()})
+        rich_symbols = [r.get("symbol", "") for r in (rich if isinstance(rich, list) else rich.get("results", []))]
+
+        combined = list(dict.fromkeys(tickers + rich_symbols))  # deduplicate, preserve order
+
+        if combined:
+            out = []
+            for sym in combined[:20]:
+                if not sym:
+                    continue
+                if sym in INDEXES:
+                    t = "INDEX"
+                elif sym in COMMODITIES:
+                    t = "COMMODITY"
+                else:
+                    t = "STOCK"
+                out.append({"symbol": sym, "type": t})
+
+            # Append commodities from local dict if query matches
+            for sym in COMMODITIES:
+                if q in sym and not any(r["symbol"] == sym for r in out):
+                    out.append({"symbol": sym, "type": "COMMODITY"})
+
+            return out[:20]
+    except Exception as e:
+        logger.debug("NSE MCP search failed, using local dict: %s", e)
+
+    # Fallback: search local hardcoded dict
     result = []
     for sym in NSE_SYMBOLS:
         if q in sym:
