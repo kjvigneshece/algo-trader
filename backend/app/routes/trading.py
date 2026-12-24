@@ -18,6 +18,7 @@ class OrderReq(BaseModel):
     notes: Optional[str] = None
     order_type: str = 'MARKET'
     current_price: Optional[float] = None
+    validity: str = 'DAY'
 
 class CloseReq(BaseModel):
     exit_price: float
@@ -26,7 +27,7 @@ class CloseReq(BaseModel):
 async def place(req: OrderReq, db: AsyncSession = Depends(get_db)):
     return await engine.place_order(db, req.symbol, req.instrument_type, req.side, req.quantity,
                                      req.entry_price, req.target_price, req.sl_price, req.notes,
-                                     req.order_type, req.current_price)
+                                     req.order_type, req.current_price, req.validity)
 
 @router.put("/order/{oid}/close")
 async def close(oid: int, req: CloseReq, db: AsyncSession = Depends(get_db)):

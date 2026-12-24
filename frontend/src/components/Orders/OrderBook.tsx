@@ -8,6 +8,7 @@ function TradeForm({ symbol, instrumentType, defaultDir, defaultEntry, defaultTa
   const { symbolQuotes } = useTraderStore()
   const marketPrice = symbolQuotes[symbol] || defaultEntry || 0
   const [orderType, setOrderType] = useState<'MARKET' | 'LIMIT'>('MARKET')
+  const [validity, setValidity] = useState<'DAY' | 'CNC'>('DAY')
   const [form, setForm] = useState({
     side: defaultDir === 'PE' ? 'SELL' : 'BUY', quantity: 1,
     entry_price: defaultEntry || marketPrice || 0, target_price: defaultTarget || 0, sl_price: defaultSl || 0,
@@ -23,7 +24,9 @@ function TradeForm({ symbol, instrumentType, defaultDir, defaultEntry, defaultTa
         <h3 className="font-semibold text-sm">New Paper Trade — {symbol}</h3>
         <button onClick={onClose}><X className="w-4 h-4 text-gray-400" /></button>
       </div>
-      <div className="flex gap-1 mb-3">
+
+      {/* Order type row */}
+      <div className="flex gap-1 mb-2">
         <button onClick={() => setOrderType('MARKET')}
           className={`flex-1 py-1 rounded text-xs font-semibold transition-colors ${orderType === 'MARKET' ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-400 hover:text-white'}`}>
           MARKET
@@ -33,6 +36,21 @@ function TradeForm({ symbol, instrumentType, defaultDir, defaultEntry, defaultTa
           LIMIT
         </button>
       </div>
+
+      {/* Validity row */}
+      <div className="flex gap-1 mb-3">
+        <button onClick={() => setValidity('DAY')}
+          className={`flex-1 py-1 rounded text-xs font-semibold transition-colors ${validity === 'DAY' ? 'bg-indigo-600 text-white' : 'bg-gray-700 text-gray-400 hover:text-white'}`}>
+          DAY
+        </button>
+        <button onClick={() => setValidity('CNC')}
+          className={`flex-1 py-1 rounded text-xs font-semibold transition-colors ${validity === 'CNC' ? 'bg-purple-600 text-white' : 'bg-gray-700 text-gray-400 hover:text-white'}`}>
+          CNC / Carry
+        </button>
+      </div>
+      <p className="text-xs text-gray-500 mb-3 -mt-1">
+        {validity === 'DAY' ? '⏰ Auto-expires at 3:30 PM if not triggered' : '♾ Stays active until manually closed'}
+      </p>
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div><label className="text-gray-500 mb-1 block">Side</label>
           <select className="w-full bg-gray-700 rounded p-1.5 text-white" value={form.side} onChange={e => setForm(f => ({...f, side: e.target.value}))}>
@@ -62,7 +80,7 @@ function TradeForm({ symbol, instrumentType, defaultDir, defaultEntry, defaultTa
         </p>
       )}
       <button onClick={() => {
-        placeOrder({ symbol, instrument_type: instrumentType, ...form, order_type: orderType, current_price: marketPrice })
+        placeOrder({ symbol, instrument_type: instrumentType, ...form, order_type: orderType, current_price: marketPrice, validity })
         onClose()
       }}
         className={`mt-3 w-full py-2 rounded-lg text-sm font-semibold transition-colors ${orderType === 'LIMIT' ? 'bg-yellow-600 hover:bg-yellow-500' : 'bg-blue-600 hover:bg-blue-500'}`}>

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { TrendingUp, TrendingDown, Minus, AlertCircle, RefreshCw } from 'lucide-react'
+import { TrendingUp, TrendingDown, Minus, RefreshCw } from 'lucide-react'
 import { useTraderStore } from '../../store'
 import axios from 'axios'
 
@@ -71,10 +71,6 @@ export default function AIPanel({ onTrade }: Props) {
       <div className="flex gap-2 text-xs">
         <div className="flex-1 bg-gray-800 rounded p-2"><span className="text-gray-500">Support: </span><span className="text-green-400">&#8377;{s.key_levels.support.toLocaleString('en-IN')}</span></div>
         <div className="flex-1 bg-gray-800 rounded p-2"><span className="text-gray-500">Resistance: </span><span className="text-red-400">&#8377;{s.key_levels.resistance.toLocaleString('en-IN')}</span></div>
-      </div>
-
-      <div className="bg-gray-800/50 rounded-lg p-3 text-xs text-gray-300 leading-relaxed">
-        <AlertCircle className="w-3 h-3 inline mr-1 text-yellow-500" />{s.reasoning}
       </div>
 
       {s.lenses && (

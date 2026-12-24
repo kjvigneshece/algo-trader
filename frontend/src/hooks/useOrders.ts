@@ -64,6 +64,8 @@ export function useOrders() {
               toast.error(`Stop loss hit: ${t.symbol} closed @ ₹${t.exit_price}`, { duration: 5000 })
             } else if (t.trigger === 'LIMIT_EXECUTED') {
               toast.success(`Limit order active: ${t.symbol} @ ₹${t.entry_price}`, { duration: 5000 })
+            } else if (t.trigger === 'DAY_EXPIRED') {
+              toast(`Day order expired: ${t.symbol}`, { icon: '⏰', duration: 5000 })
             }
           })
         }
@@ -76,11 +78,12 @@ export function useOrders() {
   const placeOrder = useCallback(async (data: {
     symbol: string; instrument_type: string; side: string; quantity: number
     entry_price: number; target_price?: number; sl_price?: number
-    order_type?: string; current_price?: number
+    order_type?: string; current_price?: number; validity?: string
   }) => {
     try {
       await axios.post(`${API}/api/trade/order`, data)
-      const label = data.order_type === 'LIMIT' ? 'Limit order placed' : `${data.side} order placed`
+      const validity = data.validity || 'DAY'
+      const label = data.order_type === 'LIMIT' ? `Limit order placed (${validity})` : `${data.side} order placed (${validity})`
       toast.success(`${label} for ${data.symbol}`)
       await refresh()
     } catch (e: any) { toast.error(e?.response?.data?.detail || 'Order failed') }

@@ -1,8 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from app.models import PaperOrder, OrderSide, OrderStatus
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 async def execute_pending_orders(db, symbol: str, current_price: float) -> List[dict]:
@@ -26,7 +28,7 @@ async def execute_pending_orders(db, symbol: str, current_price: float) -> List[
 
 async def place_order(db, symbol, instrument_type, side, quantity, entry_price,
                        target_price=None, sl_price=None, notes=None,
-                       order_type='MARKET', current_price=None) -> dict:
+                       order_type='MARKET', current_price=None, validity='DAY') -> dict:
     if order_type == 'MARKET':
         actual_entry = current_price if current_price else entry_price
         status = OrderStatus.OPEN
@@ -35,14 +37,64 @@ async def place_order(db, symbol, instrument_type, side, quantity, entry_price,
         status = OrderStatus.PENDING
     order = PaperOrder(symbol=symbol, instrument_type=instrument_type, side=OrderSide(side),
                         quantity=quantity, entry_price=actual_entry, target_price=target_price,
-                        sl_price=sl_price, notes=notes, status=status, order_type=order_type)
+                        sl_price=sl_price, notes=notes, status=status, order_type=order_type,
+                        validity=validity)
     db.add(order)
     await db.commit()
     await db.refresh(order)
     return _to_dict(order)
 
 
-async def close_order(db, order_id, exit_price) -> dict:
+async def expire_day_orders(db, symbol: str, current_price: float) -> List[dict]:
+    """Auto-cancel PENDING and auto-close OPEN DAY orders after 15:30 IST on weekdays."""
+    now_ist = datetime.now(IST)
+    if now_ist.weekday() >= 5:
+        return []
+    market_close = now_ist.replace(hour=15, minute=30, second=0, microsecond=0)
+    if now_ist <= market_close:
+        return []
+
+    result = []
+
+    r = await db.execute(
+        select(PaperOrder).where(
+            PaperOrder.symbol == symbol,
+            PaperOrder.status == OrderStatus.PENDING,
+            PaperOrder.validity == 'DAY',
+        )
+    )
+    for order in r.scalars().all():
+        order.status = OrderStatus.CANCELLED
+        order.closed_at = datetime.now(timezone.utc)
+        await db.commit()
+        d = _to_dict(order)
+        d["trigger"] = "DAY_EXPIRED"
+        result.append(d)
+
+    r = await db.execute(
+        select(PaperOrder).where(
+            PaperOrder.symbol == symbol,
+            PaperOrder.status == OrderStatus.OPEN,
+            PaperOrder.validity == 'DAY',
+        )
+    )
+    for order in r.scalars().all():
+        order.exit_price = current_price
+        order.pnl = round((current_price - order.entry_price) * order.quantity, 2) \
+            if order.side == OrderSide.BUY \
+            else round((order.entry_price - current_price) * order.quantity, 2)
+        order.status = OrderStatus.COMPLETE
+        order.closed_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(order)
+        d = _to_dict(order)
+        d["trigger"] = "DAY_EXPIRED"
+        result.append(d)
+
+    return result
+
+
+
     r = await db.execute(select(PaperOrder).where(PaperOrder.id == order_id))
     order = r.scalar_one_or_none()
     if not order or order.status != OrderStatus.OPEN:
@@ -107,6 +159,8 @@ async def get_pnl_summary(db) -> dict:
 async def check_sl_target(db, symbol, current_price) -> List[dict]:
     activated = await execute_pending_orders(db, symbol, current_price)
     result = [{"trigger": "LIMIT_EXECUTED", **a} for a in activated]
+    expired = await expire_day_orders(db, symbol, current_price)
+    result.extend(expired)
     r = await db.execute(select(PaperOrder).where(PaperOrder.symbol == symbol, PaperOrder.status == OrderStatus.OPEN))
     for order in r.scalars().all():
         reason = None
@@ -127,7 +181,9 @@ def _to_dict(o: PaperOrder) -> dict:
     return {"id": o.id, "symbol": o.symbol, "instrument_type": o.instrument_type,
             "side": o.side.value, "quantity": o.quantity, "entry_price": o.entry_price,
             "exit_price": o.exit_price, "target_price": o.target_price, "sl_price": o.sl_price,
-            "status": o.status.value, "order_type": getattr(o, 'order_type', 'MARKET') or 'MARKET',
+            "status": o.status.value,
+            "order_type": getattr(o, 'order_type', 'MARKET') or 'MARKET',
+            "validity": getattr(o, 'validity', 'DAY') or 'DAY',
             "pnl": o.pnl, "notes": o.notes,
             "created_at": o.created_at.isoformat() if o.created_at else None,
             "closed_at": o.closed_at.isoformat() if o.closed_at else None}

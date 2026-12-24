@@ -154,6 +154,9 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
                             <span className={`shrink-0 px-1.5 py-0.5 rounded font-semibold ${order.side === 'BUY' ? 'bg-green-900/60 text-green-300' : 'bg-red-900/60 text-red-300'}`}>
                               {order.side === 'BUY' ? 'Long' : 'Short'}
                             </span>
+                            <span className={`shrink-0 px-1.5 py-0.5 rounded text-xs ${order.validity === 'CNC' ? 'bg-purple-900/60 text-purple-300' : 'bg-indigo-900/60 text-indigo-300'}`}>
+                              {order.validity || 'DAY'}
+                            </span>
                           </div>
                           <div className="text-right shrink-0">
                             <div className={`font-bold text-sm ${pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
@@ -216,6 +219,9 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
                             {order.side}
                           </span>
                           <span className="bg-yellow-900/60 text-yellow-300 px-1.5 py-0.5 rounded font-semibold">LIMIT</span>
+                          <span className={`px-1.5 py-0.5 rounded text-xs ${order.validity === 'CNC' ? 'bg-purple-900/60 text-purple-300' : 'bg-indigo-900/60 text-indigo-300'}`}>
+                            {order.validity || 'DAY'}
+                          </span>
                         </div>
                         <button onClick={() => cancelOrder(order.id)}
                           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs text-red-400">
@@ -229,6 +235,7 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
                       </div>
                       <p className="text-yellow-600 text-xs mt-1">
                         Executes when price {order.side === 'BUY' ? 'drops to' : 'rises to'} ₹{order.entry_price}
+                        {order.validity !== 'CNC' && ' · Auto-cancels at 3:30 PM'}
                       </p>
                     </div>
                   ))}

@@ -40,7 +40,7 @@ export interface Order {
   quantity: number; entry_price: number; exit_price: number | null
   target_price: number | null; sl_price: number | null
   status: 'PENDING' | 'OPEN' | 'COMPLETE' | 'CANCELLED'
-  order_type: string
+  order_type: string; validity?: string
   pnl: number | null; notes: string | null
   created_at: string; closed_at: string | null
 }
