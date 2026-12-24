@@ -32,7 +32,6 @@ export default function BacktestChart({ candles, trades, source }: Props) {
       },
       crosshair: { mode: CrosshairMode.Normal },
       timeScale: {
-        timeVisible: true,
         secondsVisible: false,
         borderColor: '#374151',
         fixLeftEdge: true,
@@ -52,6 +51,34 @@ export default function BacktestChart({ candles, trades, source }: Props) {
     })
 
     const sorted = [...candles].sort((a, b) => a.time - b.time)
+
+    // Detect intraday: consecutive candles < 24 hours apart
+    const isIntraday = sorted.length > 1 && (sorted[1].time - sorted[0].time) < 86400
+    const IST = 19800 // UTC+5:30 in seconds
+    const MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+    const toIST = (ts: number) => new Date((ts + IST) * 1000)
+
+    chart.applyOptions({
+      localization: {
+        timeFormatter: (ts: number) => {
+          const d = toIST(ts)
+          if (isIntraday)
+            return `${d.getUTCDate()} ${MO[d.getUTCMonth()]} ${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')} IST`
+          return `${d.getUTCDate()} ${MO[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+        },
+      },
+      timeScale: {
+        timeVisible: isIntraday,
+        tickMarkFormatter: (ts: number, type: number) => {
+          const d = toIST(ts)
+          if (type === 0) return String(d.getUTCFullYear())
+          if (type === 1) return MO[d.getUTCMonth()]
+          if (type === 2) return String(d.getUTCDate())
+          return `${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}`
+        },
+      },
+    })
+
     candleSeries.setData(sorted as any)
 
     // Build markers

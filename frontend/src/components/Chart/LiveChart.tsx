@@ -85,7 +85,6 @@ export default function LiveChart({ candles, indicators, symbol, interval, sourc
       },
       timeScale: {
         borderColor: '#1e293b',
-        timeVisible: true,
         secondsVisible: false,
         barSpacing: 10,
         minBarSpacing: 2,
@@ -121,6 +120,34 @@ export default function LiveChart({ candles, indicators, symbol, interval, sourc
   useEffect(() => {
     fittedSymbol.current = ''
   }, [symbol])
+
+  // ── IST timezone formatting for all chart timestamps ────────────────────
+  useEffect(() => {
+    if (!chartRef.current) return
+    const isIntra = INTRADAY.has(interval) || ['3m','1h'].includes(interval)
+    const IST = 19800 // UTC+5:30 offset in seconds
+    const MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+    chartRef.current.applyOptions({
+      localization: {
+        timeFormatter: (ts: number) => {
+          const d = new Date((ts + IST) * 1000)
+          if (isIntra)
+            return `${d.getUTCDate()} ${MO[d.getUTCMonth()]} ${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')} IST`
+          return `${d.getUTCDate()} ${MO[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+        },
+      },
+      timeScale: {
+        timeVisible: isIntra,
+        tickMarkFormatter: (ts: number, type: number) => {
+          const d = new Date((ts + IST) * 1000)
+          if (type === 0) return String(d.getUTCFullYear())
+          if (type === 1) return MO[d.getUTCMonth()]
+          if (type === 2) return String(d.getUTCDate())
+          return `${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}`
+        },
+      },
+    })
+  }, [interval])
 
   // ── Candles + volume + indicators + ORB lines ───────────────────────────
   useEffect(() => {
