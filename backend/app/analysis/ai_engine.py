@@ -9,11 +9,15 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+# Primary model: accurate. Fallback: fast, higher rate-limit headroom.
+_MODEL_PRIMARY  = os.getenv("GROQ_MODEL",          "llama-3.3-70b-versatile")
+_MODEL_FALLBACK = os.getenv("GROQ_MODEL_FALLBACK",  "llama-3.1-8b-instant")
 
 _CACHE: dict = {}
-_CACHE_TTL = 300
-_blocked_until = 0.0
+_CACHE_TTL = 600          # 10 min — reduce unnecessary API calls
+
+# Per-model block timers — a 429 on one model still lets the other try
+_model_blocked: dict[str, float] = {}
 
 SYSTEM_PROMPT = """You are an elite Indian options trader and market analyst specialising in NSE/BSE markets.
 For every analysis you simultaneously apply SEVEN lenses and synthesise them into ONE recommendation:
@@ -84,24 +88,38 @@ def _parse_json_loose(raw):
 
 
 def _validate(r):
+    """Validate and auto-fix Groq response — fix bad price ordering instead of rejecting."""
     try:
         if not isinstance(r, dict) or r.get("direction") not in ("CE", "PE"):
             return None
         for k in ("entry", "target", "stop_loss"):
             r[k] = float(r[k])
-        e, t, s = r["entry"], r["target"], r["stop_loss"]
-        if r["direction"] == "CE" and not (t > e > s):
-            return None
-        if r["direction"] == "PE" and not (t < e < s):
-            return None
-        r["confidence"] = max(0, min(100, int(float(r.get("confidence", 50)))))
-        r["risk_reward"] = round(abs(t - e) / max(abs(s - e), 0.01), 2)
+        e, t, sl = r["entry"], r["target"], r["stop_loss"]
+
+        # Auto-fix price ordering so we keep good analysis even if numbers are slightly off
+        if r["direction"] == "CE":
+            if t <= e:
+                t = round(e * 1.01, 2)
+            if sl >= e:
+                sl = round(e * 0.99, 2)
+        else:  # PE
+            if t >= e:
+                t = round(e * 0.99, 2)
+            if sl <= e:
+                sl = round(e * 1.01, 2)
+
+        r["entry"], r["target"], r["stop_loss"] = e, t, sl
+        r["confidence"]  = max(0, min(100, int(float(r.get("confidence", 50)))))
+        r["risk_reward"] = round(abs(t - e) / max(abs(sl - e), 0.01), 2)
         trend = str(r.get("trend", "")).upper()
         if trend not in ("BULLISH", "BEARISH", "NEUTRAL"):
             trend = "BULLISH" if r["direction"] == "CE" else "BEARISH"
         r["trend"] = trend
         kl = r.get("key_levels") or {}
-        r["key_levels"] = {"support": float(kl["support"]), "resistance": float(kl["resistance"])}
+        r["key_levels"] = {
+            "support":    float(kl.get("support",    round(e * 0.99, 2))),
+            "resistance": float(kl.get("resistance", round(e * 1.01, 2))),
+        }
         r["reasoning"] = str(r.get("reasoning", ""))[:1000]
         lenses = r.get("lenses")
         if isinstance(lenses, dict):
@@ -139,13 +157,24 @@ def _build_trend_section(trend_context: Optional[dict]) -> str:
     )
 
 
+def _call_model(client, model: str, system: str, user: str):
+    return client.chat.completions.create(
+        model=model,
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user",   "content": user},
+        ],
+        temperature=0.15,
+        max_tokens=1000,
+        response_format={"type": "json_object"},
+    )
+
+
 def analyze_with_groq(
     symbol, current_price, interval, indicators, patterns, candles,
     trend_context: Optional[dict] = None,
-    mode: str = "standard",  # kept for API compat, ignored
+    mode: str = "standard",
 ) -> dict:
-    global _blocked_until
-
     if not settings.groq_api_key:
         logger.warning("GROQ_API_KEY not configured — using rule-based fallback")
         return _rule_based(symbol, current_price, indicators, patterns, trend_context)
@@ -155,64 +184,66 @@ def analyze_with_groq(
     if hit and time.time() - hit[0] < _CACHE_TTL:
         return hit[1]
 
-    if time.time() < _blocked_until:
-        return _rule_based(symbol, current_price, indicators, patterns, trend_context)
+    ind_str = "\n".join(
+        f"- {k}: {v}" for k, v in indicators.items()
+        if not isinstance(v, list) and v is not None
+    )
+    pat_str = (
+        "\n".join(f"- {p['name']} ({p['type']}): {p['description']}" for p in patterns)
+        or "None detected"
+    )
+    c_str = "\n".join(
+        f"{c['open']}|{c['high']}|{c['low']}|{c['close']}" for c in candles[-10:]
+    )
+    prompt = PROMPT_TEMPLATE.format(
+        symbol=symbol, price=current_price, interval=interval,
+        trend_section=_build_trend_section(trend_context),
+        indicators=ind_str, patterns=pat_str, candles=c_str,
+    )
 
-    try:
-        from groq import Groq
-        client = Groq(api_key=settings.groq_api_key)
+    from groq import Groq
+    client = Groq(api_key=settings.groq_api_key)
 
-        ind_str = "\n".join(
-            f"- {k}: {v}" for k, v in indicators.items()
-            if not isinstance(v, list) and v is not None
-        )
-        pat_str = (
-            "\n".join(f"- {p['name']} ({p['type']}): {p['description']}" for p in patterns)
-            or "None detected"
-        )
-        c_str = "\n".join(
-            f"{c['open']}|{c['high']}|{c['low']}|{c['close']}" for c in candles[-10:]
-        )
-        trend_section = _build_trend_section(trend_context)
+    # Try primary model, then fallback — each has its own block timer
+    for model in [_MODEL_PRIMARY, _MODEL_FALLBACK]:
+        blocked = _model_blocked.get(model, 0)
+        if time.time() < blocked:
+            logger.info("Model %s blocked for %.0fs more — skipping", model, blocked - time.time())
+            continue
+        try:
+            resp   = _call_model(client, model, SYSTEM_PROMPT, prompt)
+            choice = resp.choices[0]
+            parsed = _parse_json_loose(choice.message.content)
+            result = _validate(parsed)
 
-        prompt = PROMPT_TEMPLATE.format(
-            symbol=symbol, price=current_price, interval=interval,
-            trend_section=trend_section,
-            indicators=ind_str, patterns=pat_str, candles=c_str,
-        )
+            if result is None:
+                logger.warning("Model %s: unusable output (finish=%s): %r",
+                               model, choice.finish_reason, (choice.message.content or "")[:300])
+                # Don't block — bad output is not a rate limit; just try fallback
+                continue
 
-        resp = client.chat.completions.create(
-            model=GROQ_MODEL,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user",   "content": prompt},
-            ],
-            temperature=0.15,
-            max_tokens=1500,
-            response_format={"type": "json_object"},
-        )
-        choice = resp.choices[0]
-        raw    = choice.message.content
-        parsed = _parse_json_loose(raw)
-        result = _validate(parsed)
+            result["source"] = "groq"
+            result["model"]  = model
+            _CACHE.clear()
+            _CACHE[key] = (time.time(), result)
+            logger.info("Groq analysis OK via %s", model)
+            return result
 
-        if result is None:
-            logger.warning("Groq output unusable (finish_reason=%s): %r",
-                           choice.finish_reason, (raw or "")[:500])
-            _blocked_until = time.time() + 10
-            return _rule_based(symbol, current_price, indicators, patterns, trend_context)
+        except Exception as e:
+            status = getattr(e, "status_code", None)
+            if status == 429:
+                wait = 60
+                _model_blocked[model] = time.time() + wait
+                logger.warning("Model %s rate-limited — blocked for %ds", model, wait)
+            else:
+                # Transient error (network, timeout) — short block so we don't hammer
+                _model_blocked[model] = time.time() + 5
+                logger.warning("Model %s error (status=%s): %s", model, status, e)
+            # Continue to next model in the loop
 
-        result["source"] = "groq"
-        _CACHE.clear()
-        _CACHE[key] = (time.time(), result)
-        return result
+    logger.warning("All Groq models unavailable — using rule-based fallback")
+    return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
-    except Exception as e:
-        status = getattr(e, "status_code", None)
-        logger.warning("Groq failed: %s", e)
-        # Rate limit: wait 30s. Other errors: retry in 10s (not 60/30)
-        _blocked_until = time.time() + (30 if status == 429 else 10)
-        return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
 
 def _rule_based(
