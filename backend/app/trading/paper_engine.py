@@ -113,6 +113,7 @@ async def expire_day_orders(db, symbol: str, current_price: float) -> List[dict]
 
 
 
+async def close_order(db, order_id, exit_price) -> dict:
     r = await db.execute(select(PaperOrder).where(PaperOrder.id == order_id))
     order = r.scalar_one_or_none()
     if not order or order.status != OrderStatus.OPEN:
@@ -156,6 +157,16 @@ async def edit_order(db, order_id, entry_price=None, target_price=None, sl_price
     await db.commit()
     await db.refresh(order)
     return _to_dict(order)
+
+
+async def get_open_positions_for_symbol(db, symbol: str) -> List[dict]:
+    r = await db.execute(
+        select(PaperOrder).where(
+            PaperOrder.symbol == symbol,
+            PaperOrder.status.in_([OrderStatus.OPEN, OrderStatus.PENDING])
+        )
+    )
+    return [_to_dict(o) for o in r.scalars().all()]
 
 
 async def get_open_orders(db) -> List[dict]:

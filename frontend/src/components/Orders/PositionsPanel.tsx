@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react'
-import { RefreshCw, ChevronDown, ChevronUp, BrainCircuit, Layers, Briefcase, List, Pencil, Check, X } from 'lucide-react'
+import { RefreshCw, ChevronDown, ChevronUp, BrainCircuit, Layers, Briefcase, List, Pencil, Check, X, Bot } from 'lucide-react'
 import { useTraderStore } from '../../store'
 import { useOrders } from '../../hooks/useOrders'
 import AIPanel from '../Analysis/AIPanel'
 import OptionsChain from '../Options/OptionsChain'
 import OrderBook from './OrderBook'
+import AlgoPanel from '../Algo/AlgoPanel'
 import type { Order } from '../../types'
 
 function getLivePnl(order: Order, symbolQuotes: Record<string, number>): number {
@@ -18,7 +19,7 @@ function getLtp(order: Order, symbolQuotes: Record<string, number>): number {
   return symbolQuotes[order.symbol] ?? order.entry_price
 }
 
-type Tab = 'ai' | 'options' | 'positions' | 'orders'
+type Tab = 'ai' | 'options' | 'positions' | 'orders' | 'algo'
 
 interface Props {
   onTrade: (dir: 'CE' | 'PE', entry: number, target: number, sl: number) => void
@@ -56,6 +57,7 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
     { key: 'options'   as Tab, label: 'Options',  icon: <Layers className="w-3.5 h-3.5" /> },
     { key: 'positions' as Tab, label: 'Positions', icon: <Briefcase className="w-3.5 h-3.5" />, count: livePositions.length },
     { key: 'orders'    as Tab, label: 'Orders',   icon: <List className="w-3.5 h-3.5" />,     count: pendingOrders.length },
+    { key: 'algo'      as Tab, label: 'Algo',     icon: <Bot className="w-3.5 h-3.5" /> },
   ]
 
   if (collapsed && mode === 'bar') {
@@ -195,8 +197,7 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
           </div>
         )}
 
-        {tab === 'orders' && (
-          <div className="h-full overflow-y-auto px-3 py-2">
+        {tab === 'orders' && (          <div className="h-full overflow-y-auto px-3 py-2">
             {showTradeForm && (
               <div className="mb-3">
                 <OrderBook
@@ -327,6 +328,12 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
                 </div>
               )
             }
+          </div>
+        )}
+
+        {tab === 'algo' && (
+          <div className="h-full overflow-y-auto">
+            <AlgoPanel />
           </div>
         )}
       </div>

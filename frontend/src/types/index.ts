@@ -62,3 +62,15 @@ export interface BacktestResult {
   equity_curve: Array<{ date: string; equity: number }>
   trades: Array<{ type: string; price: number; date: string; exit?: number; pnl?: number }>
 }
+export interface AlgoConfig {
+  symbol: string; mode: 'paper' | 'live'; interval: string
+  quantity: number; min_confidence: number; validity: 'DAY' | 'CNC' | 'auto'
+  zerodha_symbol?: string
+}
+export interface AlgoStatus {
+  symbol: string; mode: string; running: boolean; interval: string
+  quantity: number; min_confidence: number; validity: string
+  last_signal?: { direction: string; confidence: number; time: string; source: string } | null
+  last_order?: { direction: string; entry: number; time: string; mode: string } | null
+  log: string[]
+}
