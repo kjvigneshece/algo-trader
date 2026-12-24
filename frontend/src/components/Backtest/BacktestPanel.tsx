@@ -26,7 +26,17 @@ const IVLS = [
   { v: '1h',  l: '1 Hour' },
   { v: '30m', l: '30 Min' },
   { v: '15m', l: '15 Min' },
+  { v: '5m',  l: '5 Min' },
+  { v: '1m',  l: '1 Min' },
 ]
+
+// Max lookback days per interval per data source
+const AO_LIMITS: Record<string, number> = {
+  '1m': 30, '3m': 60, '5m': 100, '15m': 200, '30m': 200, '1h': 400, '1d': 3650,
+}
+const YF_LIMITS: Record<string, number> = {
+  '1m': 7, '5m': 60, '15m': 60, '30m': 60, '1h': 730, '1d': 1825,
+}
 
 function toDateStr(d: Date) {
   return d.toISOString().split('T')[0]
@@ -34,6 +44,18 @@ function toDateStr(d: Date) {
 const TODAY = toDateStr(new Date())
 const YEAR_AGO = toDateStr(new Date(new Date().setFullYear(new Date().getFullYear() - 1)))
 const DAYS60_AGO = toDateStr(new Date(Date.now() - 60 * 24 * 60 * 60 * 1000))
+
+function maxStartDate(interval: string, aoConnected: boolean): string {
+  const days = (aoConnected ? AO_LIMITS : YF_LIMITS)[interval] ?? 60
+  return toDateStr(new Date(Date.now() - days * 24 * 60 * 60 * 1000))
+}
+
+function intervalHint(interval: string, aoConnected: boolean): string {
+  const limits = aoConnected ? AO_LIMITS : YF_LIMITS
+  const days = limits[interval] ?? 60
+  const src = aoConnected ? 'Angel One' : 'Yahoo Finance'
+  return `${src} provides up to ${days} days of ${interval} data`
+}
 
 const EXAMPLES = [
   'Buy when RSI drops below 35 and price is above VWAP. Sell when RSI goes above 65.',
@@ -153,7 +175,7 @@ function ResultStats({ result }: { result: BacktestResult }) {
   )
 }
 
-function BuiltinTab() {
+function BuiltinTab({ aoConnected }: { aoConnected: boolean }) {
   const [form, setForm] = useState({
     symbol: 'NIFTY', strategy: 'rsi_oversold',
     start_date: YEAR_AGO, end_date: TODAY,
@@ -172,6 +194,10 @@ function BuiltinTab() {
       strategy,
       ...(strategy === 'orb_15min' ? { start_date: DAYS60_AGO, interval: '15m' } : {}),
     }))
+  }
+
+  function handleIntervalChange(interval: string) {
+    setForm(f => ({ ...f, interval, start_date: maxStartDate(interval, aoConnected) }))
   }
 
   const run = async () => {
@@ -196,11 +222,21 @@ function BuiltinTab() {
             <label className="text-gray-500 text-xs mb-1 block">{label}</label>
             <select className="w-full bg-gray-800 rounded-lg p-2 border border-gray-700 text-sm"
               value={(form as any)[key]}
-              onChange={e => key === 'strategy' ? handleStrategyChange(e.target.value) : setForm(f => ({ ...f, [key]: e.target.value }))}>
+              onChange={e => {
+                if (key === 'strategy') handleStrategyChange(e.target.value)
+                else handleIntervalChange(e.target.value)
+              }}>
               {opts.map((o: any) => <option key={o.v} value={o.v}>{o.l}</option>)}
             </select>
           </div>
         ))}
+
+        <div className="col-span-2 md:col-span-3">
+          <p className="text-xs text-gray-500 flex items-center gap-1.5">
+            <span className={`w-1.5 h-1.5 rounded-full ${aoConnected ? 'bg-blue-400' : 'bg-gray-500'}`} />
+            {intervalHint(form.interval, aoConnected)}
+          </p>
+        </div>
 
         {isOrb && (
           <div className="col-span-2 md:col-span-3 bg-blue-900/20 border border-blue-700/40 rounded-lg px-3 py-2 text-xs text-blue-300">
@@ -240,7 +276,7 @@ function BuiltinTab() {
   )
 }
 
-function CustomTab() {
+function CustomTab({ aoConnected }: { aoConnected: boolean }) {
   const [desc, setDesc] = useState('')
   const [form, setForm] = useState({
     symbol: 'NIFTY', start_date: YEAR_AGO, end_date: TODAY,
@@ -250,6 +286,10 @@ function CustomTab() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [showConds, setShowConds] = useState(false)
+
+  function handleIntervalChange(interval: string) {
+    setForm(f => ({ ...f, interval, start_date: maxStartDate(interval, aoConnected) }))
+  }
 
   const run = async () => {
     if (!desc.trim()) { setError('Please describe your strategy first.'); return }
@@ -300,11 +340,18 @@ function CustomTab() {
             <label className="text-gray-500 text-xs mb-1 block">{label}</label>
             <select className="w-full bg-gray-800 rounded-lg p-2 border border-gray-700 text-sm"
               value={(form as any)[key]}
-              onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}>
+              onChange={e => handleIntervalChange(e.target.value)}>
               {opts.map((o: any) => <option key={o.v} value={o.v}>{o.l}</option>)}
             </select>
           </div>
         ))}
+
+        <div className="col-span-2 md:col-span-3">
+          <p className="text-xs text-gray-500 flex items-center gap-1.5">
+            <span className={`w-1.5 h-1.5 rounded-full ${aoConnected ? 'bg-blue-400' : 'bg-gray-500'}`} />
+            {intervalHint(form.interval, aoConnected)}
+          </p>
+        </div>
         <div>
           <label className="text-gray-500 text-xs mb-1 block">Start Date</label>
           <input type="date" className="w-full bg-gray-800 rounded-lg p-2 border border-gray-700 text-sm"
@@ -382,6 +429,14 @@ function CustomTab() {
 
 export default function BacktestPanel() {
   const [tab, setTab] = useState<'builtin' | 'custom'>('builtin')
+  const [aoConnected, setAoConnected] = useState(false)
+
+  useEffect(() => {
+    axios.get(`${API()}/api/algo/angelone/status`)
+      .then(r => setAoConnected(r.data?.connected === true))
+      .catch(() => setAoConnected(false))
+  }, [])
+
   return (
     <div className="max-w-4xl mx-auto space-y-4">
       <div className="flex gap-2">
@@ -400,7 +455,7 @@ export default function BacktestPanel() {
       </div>
 
       <div className="bg-gray-900 rounded-xl p-4 md:p-6">
-        {tab === 'builtin' ? <BuiltinTab /> : <CustomTab />}
+        {tab === 'builtin' ? <BuiltinTab aoConnected={aoConnected} /> : <CustomTab aoConnected={aoConnected} />}
       </div>
     </div>
   )
