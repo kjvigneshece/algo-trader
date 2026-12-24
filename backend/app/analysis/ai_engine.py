@@ -20,7 +20,7 @@ else:
 
 # Primary model: accurate. Fallback: fast, higher rate-limit headroom.
 _MODEL_PRIMARY  = os.getenv("GROQ_MODEL",          "llama-3.3-70b-versatile")
-_MODEL_FALLBACK = os.getenv("GROQ_MODEL_FALLBACK",  "llama-3.1-8b-instant")
+_MODEL_FALLBACK = os.getenv("GROQ_MODEL_FALLBACK",  "gemma2-9b-it")
 
 _CACHE: dict = {}
 _CACHE_TTL = 600          # 10 min - reduce unnecessary API calls
