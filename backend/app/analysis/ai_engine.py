@@ -53,7 +53,7 @@ Respond ONLY with this JSON:
   "confidence": <0-100>,
   "risk_reward": <number>,
   "trend": "BULLISH" or "BEARISH" or "NEUTRAL",
-  "reasoning": "<4-5 sentences: (1) regime + detected patterns, (2) session context + NIFTY alignment, (3) edge/inefficiency found, (4) entry method chosen, (5) main trap/risk to watch>",
+  "reasoning": "<1-2 sentence plain-English verdict that synthesises the 7 lenses into a final actionable conclusion — do NOT repeat individual lens findings, just state what to do and why in simple terms>",
   "key_levels": {{"support": <number>, "resistance": <number>}},
   "lenses": {{
     "edge": "<one-line: price inefficiency or asymmetric R:R found>",
