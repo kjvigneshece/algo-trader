@@ -1,7 +1,8 @@
 ﻿import { useState, useEffect, useRef } from 'react'
-import { Play, Square, Wifi, WifiOff, ExternalLink, Bot, AlertCircle } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Play, Square, Wifi, WifiOff, ExternalLink, Bot, AlertCircle, Settings } from 'lucide-react'
 import type { AlgoConfig, AlgoStatus } from '../../types'
-
+import { getAngelOneCreds, hasAngelOneCreds, get as getSetting } from '../../lib/settings'
 import { getApi } from '../../lib/api'
 
 const API = getApi
@@ -18,11 +19,7 @@ export default function AlgoPanel() {
   const [loading, setLoading] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
 
-  // Angel One state
-  const [angelApiKey, setAngelApiKey] = useState('')
-  const [angelClientId, setAngelClientId] = useState('')
-  const [angelPassword, setAngelPassword] = useState('')
-  const [angelTotpSecret, setAngelTotpSecret] = useState('')
+  // Angel One state (credentials come from Settings page, not local state)
   const [angelConnected, setAngelConnected] = useState(false)
   const [angelLoading, setAngelLoading] = useState(false)
 
@@ -64,9 +61,23 @@ export default function AlgoPanel() {
   }
 
   useEffect(() => {
+    // Load defaults from Settings page
+    const sym = getSetting('DEFAULT_SYMBOL')
+    if (sym) setSymbol(sym)
+    const qty = getSetting('DEFAULT_QTY')
+    if (qty && +qty > 0) setQuantity(+qty)
+    const interval = getSetting('DEFAULT_INTERVAL')
+    if (interval) setTimeframe(interval)
+    const conf = getSetting('DEFAULT_CONFIDENCE')
+    if (conf && +conf > 0) setMinConfidence(+conf)
+
     fetchStatus()
     fetchAngelStatus()
     fetchZerodhaStatus()
+
+    const onSettingsChange = () => fetchAngelStatus()
+    window.addEventListener('settings-changed', onSettingsChange)
+    return () => window.removeEventListener('settings-changed', onSettingsChange)
   }, [])
 
   useEffect(() => {
@@ -122,15 +133,11 @@ export default function AlgoPanel() {
   async function handleAngelOneConnect() {
     setAngelLoading(true)
     try {
+      const creds = getAngelOneCreds()
       const r = await fetch(`${API()}/api/algo/angelone/connect`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          api_key: angelApiKey,
-          client_id: angelClientId,
-          password: angelPassword,
-          totp_secret: angelTotpSecret,
-        }),
+        body: JSON.stringify(creds),
       })
       const data = await r.json()
       setAngelConnected(data.success ?? false)
@@ -380,44 +387,23 @@ export default function AlgoPanel() {
               : <><WifiOff className="w-3.5 h-3.5 text-red-400" /><span className="text-red-400 font-medium">Not Connected</span></>
             }
           </div>
-          <input
-            type="text"
-            value={angelApiKey}
-            onChange={e => setAngelApiKey(e.target.value)}
-            className="w-full bg-gray-700 rounded px-2 py-1 text-white"
-            placeholder="API Key"
-          />
-          <input
-            type="text"
-            value={angelClientId}
-            onChange={e => setAngelClientId(e.target.value)}
-            className="w-full bg-gray-700 rounded px-2 py-1 text-white"
-            placeholder="Client ID (login ID)"
-          />
-          <input
-            type="password"
-            value={angelPassword}
-            onChange={e => setAngelPassword(e.target.value)}
-            className="w-full bg-gray-700 rounded px-2 py-1 text-white"
-            placeholder="MPIN / Password"
-          />
-          <input
-            type="password"
-            value={angelTotpSecret}
-            onChange={e => setAngelTotpSecret(e.target.value)}
-            className="w-full bg-gray-700 rounded px-2 py-1 text-white font-mono"
-            placeholder="TOTP Secret (base32)"
-          />
-          <p className="text-gray-500 text-xs">
-            Get API key at smartapi.angelbroking.com. TOTP secret is the base32 key shown when setting up your authenticator app.
-          </p>
-          <button
-            onClick={handleAngelOneConnect}
-            disabled={angelLoading || !angelApiKey || !angelClientId}
-            className="w-full py-1.5 bg-orange-700 hover:bg-orange-600 rounded text-xs font-medium disabled:opacity-50"
-          >
-            {angelLoading ? 'Connecting...' : 'Connect Angel One'}
-          </button>
+          {hasAngelOneCreds() ? (
+            <button
+              onClick={handleAngelOneConnect}
+              disabled={angelLoading}
+              className="w-full py-1.5 bg-orange-700 hover:bg-orange-600 rounded text-xs font-medium disabled:opacity-50"
+            >
+              {angelLoading ? 'Connecting...' : angelConnected ? 'Reconnect Angel One' : 'Connect Angel One'}
+            </button>
+          ) : (
+            <div className="flex items-center gap-2 text-yellow-400 text-xs bg-yellow-900/20 rounded px-2 py-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>No credentials saved. </span>
+              <Link to="/settings" className="underline flex items-center gap-1 hover:text-yellow-200">
+                <Settings className="w-3 h-3" /> Go to Settings
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
