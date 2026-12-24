@@ -20,7 +20,7 @@ else:
 
 # Primary model: accurate. Fallback: fast, higher rate-limit headroom.
 _MODEL_PRIMARY  = os.getenv("GROQ_MODEL",          "llama-3.3-70b-versatile")
-_MODEL_FALLBACK = os.getenv("GROQ_MODEL_FALLBACK",  "gemma2-9b-it")
+_MODEL_FALLBACK = os.getenv("GROQ_MODEL_FALLBACK",  "llama-3.3-70b-versatile")
 
 _CACHE: dict = {}
 _CACHE_TTL = 600          # 10 min - reduce unnecessary API calls
@@ -251,12 +251,16 @@ def analyze_with_groq(
         except Exception as e:
             status = getattr(e, "status_code", None)
             err_type = type(e).__name__
+            err_str = str(e).lower()
             if status == 429:
                 _model_blocked[model] = time.time() + 60
                 logger.warning("Model %s rate-limited (429) - blocked 60s", model)
             elif status in (401, 403):
                 _model_blocked[model] = time.time() + 300
                 logger.error("Model %s auth error (%s) - check GROQ_API_KEY", model, status)
+            elif status in (400, 404) and any(k in err_str for k in ("decommission", "not_found", "does not exist", "model_not_found", "model_decommissioned")):
+                _model_blocked[model] = time.time() + 86400  # 24h - model is gone, stop retrying
+                logger.error("Model %s is unavailable (%s) - blocked 24h, update GROQ_MODEL env var", model, status)
             else:
                 _model_blocked[model] = time.time() + 10
                 logger.warning("Model %s failed type=%s status=%s: %s", model, err_type, status, e)
