@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import threading
 import time
@@ -321,17 +322,77 @@ _NSE_MCP_BHAVCOPY = "https://mcp.nseindia.in/bhavcopy/cm/mcp"
 _NSE_MCP_CMMKT    = "https://mcp.nseindia.in/cmmkt/mcp"
 _NSE_HEADERS = {
     "Content-Type": "application/json",
-    "Accept":       "application/json",
+    "Accept":       "application/json, text/event-stream",
     "Origin":       "https://www.nseindia.com",
+    "Referer":      "https://www.nseindia.com/",
 }
+
+# Session cache: url -> (session_id_or_None, timestamp)
+_nse_session_cache: dict = {}
+_NSE_SESSION_TTL = 3600  # re-initialize after 1 hour
+
+
+def _ensure_nse_session(client: httpx.Client, url: str) -> dict:
+    """
+    MCP initialization handshake (required before tools/call).
+    Returns extra headers dict (Mcp-Session-Id if the server issued one).
+    Result is cached for _NSE_SESSION_TTL seconds.
+    """
+    cached = _nse_session_cache.get(url)
+    if cached and time.time() - cached[1] < _NSE_SESSION_TTL:
+        return {"Mcp-Session-Id": cached[0]} if cached[0] else {}
+
+    init_payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {},
+            "clientInfo": {"name": "algo-trader", "version": "1.0.0"},
+        },
+    }
+    try:
+        r = client.post(url, json=init_payload, headers=_NSE_HEADERS, timeout=10)
+        session_id = r.headers.get("Mcp-Session-Id") or r.headers.get("mcp-session-id")
+        _nse_session_cache[url] = (session_id, time.time())
+
+        # Send initialized notification (fire-and-forget)
+        notify_payload = {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}
+        extra = {"Mcp-Session-Id": session_id} if session_id else {}
+        client.post(url, json=notify_payload, headers={**_NSE_HEADERS, **extra}, timeout=5)
+
+        return extra
+    except Exception as e:
+        logger.debug("NSE MCP session init failed for %s: %s", url, e)
+        _nse_session_cache[url] = (None, time.time())
+        return {}
+
+
+def _parse_sse_result(text: str) -> dict:
+    """Extract the JSON-RPC result from an SSE-format response body."""
+    for line in text.splitlines():
+        if line.startswith("data:"):
+            try:
+                return json.loads(line[5:].strip())
+            except Exception:
+                pass
+    raise ValueError("No parseable data line in SSE response")
 
 
 def _nse_mcp_call(url: str, method: str, params: dict) -> dict:
-    payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    payload = {"jsonrpc": "2.0", "id": 2, "method": method, "params": params}
     with httpx.Client(timeout=20) as client:
-        r = client.post(url, json=payload, headers=_NSE_HEADERS)
-        r.raise_for_status()
-        data = r.json()
+        extra = _ensure_nse_session(client, url)
+        headers = {**_NSE_HEADERS, **extra}
+        r = client.post(url, json=payload, headers=headers)
+        if not r.is_success:
+            logger.warning("NSE MCP %s %s returned %s: %s", url, method, r.status_code, r.text[:300])
+            r.raise_for_status()
+
+        ct = r.headers.get("content-type", "")
+        data = _parse_sse_result(r.text) if "text/event-stream" in ct else r.json()
+
         if "error" in data:
             raise ValueError(f"NSE MCP error: {data['error']}")
         return data.get("result", {})
@@ -342,7 +403,6 @@ def _nse_tool_call(url: str, tool: str, args: dict) -> dict:
     # MCP tools/call returns {"content": [{"type": "text", "text": "..."}]}
     content = result.get("content", [])
     if content and content[0].get("type") == "text":
-        import json
         return json.loads(content[0]["text"])
     return result
 
