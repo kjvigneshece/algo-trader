@@ -163,7 +163,8 @@ export default function Dashboard() {
     </div>
   ) : (
     <LiveChart candles={candles} indicators={analysis?.indicators || null}
-      symbol={selectedSymbol} interval={selectedInterval} orders={chartOrders} />
+      symbol={selectedSymbol} interval={selectedInterval} orders={chartOrders}
+      patterns={analysis?.patterns} suggestion={analysis?.suggestion} />
   )
 
 

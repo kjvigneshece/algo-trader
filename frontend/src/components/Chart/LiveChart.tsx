@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useMemo } from 'react'
 import { createChart, ColorType, CrosshairMode, LineStyle } from 'lightweight-charts'
 import { Maximize2, Minimize2 } from 'lucide-react'
-import type { Candle, Indicators, Order } from '../../types'
+import type { Candle, Indicators, Order, Pattern, Suggestion } from '../../types'
 
 interface Props {
   candles: Candle[]
@@ -9,6 +9,8 @@ interface Props {
   symbol: string
   interval: string
   orders?: Order[]
+  patterns?: Pattern[]
+  suggestion?: Suggestion | null
 }
 
 const INTRADAY = new Set(['1m', '5m', '15m', '30m'])
@@ -36,12 +38,13 @@ function parseTs(s: string | null | undefined): number | null {
 
 type IndKey = 'bb' | 'ema20' | 'ema50' | 'vwap'
 
-export default function LiveChart({ candles, indicators, symbol, interval, orders }: Props) {
+export default function LiveChart({ candles, indicators, symbol, interval, orders, patterns, suggestion }: Props) {
   const containerRef    = useRef<HTMLDivElement>(null)
   const chartRef        = useRef<any>(null)
   const candleSeriesRef = useRef<any>(null)
   const volSeriesRef    = useRef<any>(null)
   const orbLineRefs     = useRef<any[]>([])
+  const suggLineRefs    = useRef<any[]>([])
   const bbURef   = useRef<any>(null)
   const bbMRef   = useRef<any>(null)
   const bbLRef   = useRef<any>(null)
@@ -204,10 +207,12 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
     }
   }, [sorted, indicators, orb, vis, symbol, interval])
 
-  // ── Buy / sell / exit arrow markers ─────────────────────────────────────
+  // ── Buy / sell / exit arrow markers + pattern markers ───────────────────
   useEffect(() => {
     if (!candleSeriesRef.current || !sorted.length) return
     const markers: any[] = []
+
+    // Order markers
     for (const order of (orders || [])) {
       const entryTs = parseTs(order.created_at)
       if (entryTs !== null) {
@@ -225,17 +230,66 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
         const exitTs = parseTs(order.closed_at)
         if (exitTs !== null) {
           const n = sorted.reduce((b, c) => Math.abs(c.time - exitTs) < Math.abs(b.time - exitTs) ? c : b)
-          markers.push({
-            time: n.time,
-            position: order.side === 'BUY' ? 'aboveBar' : 'belowBar',
-            shape: 'circle', color: '#60a5fa', text: 'X', size: 1,
-          })
+          markers.push({ time: n.time, position: order.side === 'BUY' ? 'aboveBar' : 'belowBar',
+            shape: 'circle', color: '#60a5fa', text: 'X', size: 1 })
         }
       }
     }
+
+    // Pattern markers — plotted on the last CLOSED candle (second-to-last in sorted)
+    const patternCandle = sorted.length >= 2 ? sorted[sorted.length - 2] : null
+    if (patternCandle && patterns?.length) {
+      // Show only entry-interval patterns (skip higher-TF ones tagged with [1H] etc.)
+      const entryPatterns = patterns.filter(p => !/\[.+\]/.test(p.name))
+      for (const p of entryPatterns) {
+        const isBull = p.type === 'bullish'
+        const isBear = p.type === 'bearish'
+        // Short label — take first word or abbreviation
+        const label = p.name.length <= 4 ? p.name
+          : p.name.split(/\s+/).map((w: string) => w[0]).join('').toUpperCase()
+        markers.push({
+          time:     patternCandle.time,
+          position: isBull ? 'belowBar' : 'aboveBar',
+          shape:    isBull ? 'arrowUp' : isBear ? 'arrowDown' : 'circle',
+          color:    isBull ? '#10b981' : isBear ? '#ef4444' : '#f59e0b',
+          text:     label,
+          size: 1,
+        })
+      }
+    }
+
     markers.sort((a, b) => (a.time as number) - (b.time as number))
     candleSeriesRef.current.setMarkers(markers)
-  }, [orders, sorted])
+  }, [orders, patterns, sorted])
+
+  // ── AI suggestion price lines (entry / target / SL) ─────────────────────
+  useEffect(() => {
+    if (!candleSeriesRef.current) return
+    // Remove old suggestion lines
+    suggLineRefs.current.forEach(pl => { try { candleSeriesRef.current.removePriceLine(pl) } catch {} })
+    suggLineRefs.current = []
+    if (!suggestion) return
+    const { entry, target, stop_loss, direction } = suggestion
+    if (!entry) return
+    const isCE = direction === 'CE'
+    suggLineRefs.current.push(
+      candleSeriesRef.current.createPriceLine({
+        price: entry, color: '#60a5fa', lineWidth: 1,
+        lineStyle: LineStyle.Dashed, axisLabelVisible: true,
+        title: `Entry`,
+      }),
+      candleSeriesRef.current.createPriceLine({
+        price: target, color: isCE ? '#10b981' : '#ef4444', lineWidth: 1,
+        lineStyle: LineStyle.Dotted, axisLabelVisible: true,
+        title: `TGT`,
+      }),
+      candleSeriesRef.current.createPriceLine({
+        price: stop_loss, color: isCE ? '#ef4444' : '#10b981', lineWidth: 1,
+        lineStyle: LineStyle.Dotted, axisLabelVisible: true,
+        title: `SL`,
+      }),
+    )
+  }, [suggestion])
 
   // ── Escape key exits fullscreen ──────────────────────────────────────────
   useEffect(() => {
