@@ -40,6 +40,8 @@ export async function loadFromServer(): Promise<void> {
     if (!r.ok) return
     const data: Record<string, string> = await r.json()
     for (const [rawKey, value] of Object.entries(data)) {
+      // Never overwrite the backend URL from server — it's device-specific
+      if (rawKey === 'cfg_backend_url') continue
       if (value) localStorage.setItem(rawKey, value)
     }
     window.dispatchEvent(new CustomEvent('settings-loaded'))

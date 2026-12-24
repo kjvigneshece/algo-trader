@@ -143,7 +143,9 @@ export default function SettingsPage() {
 
   function saveBackend() {
     setCustomApi(backendUrl)
-    saveToServer({ BACKEND_URL: backendUrl })
+    // Backend URL is device-specific (Cloudflare tunnel changes each run), so keep in localStorage only
+    if (backendUrl.trim()) localStorage.setItem('algo_custom_api_url', backendUrl.trim())
+    else localStorage.removeItem('algo_custom_api_url')
     setBackendSaved(true)
     setTimeout(() => setBackendSaved(false), 2000)
   }

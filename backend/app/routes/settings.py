@@ -9,7 +9,6 @@ from app.models import AppSetting
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 ALLOWED_KEYS = {
-    "cfg_backend_url",
     "cfg_angel_api_key",
     "cfg_angel_client_id",
     "cfg_angel_password",
@@ -21,6 +20,7 @@ ALLOWED_KEYS = {
     "cfg_default_interval",
     "cfg_default_confidence",
     "cfg_groq_api_key",
+    # cfg_backend_url is intentionally excluded — it is device-specific (Cloudflare tunnel)
 }
 
 class SettingsPayload(BaseModel):
