@@ -355,8 +355,8 @@ def _run_orb(symbol: str, start_date: str, end_date: str,
 
         or_high = float(grp["high"].iloc[0])
         or_low  = float(grp["low"].iloc[0])
-        buy_trigger  = or_high + 10
-        sell_trigger = or_low  - 10
+        buy_trigger  = or_high + 30
+        sell_trigger = or_low  - 30
 
         in_trade: str | None = None
         entry_price = sl = 0.0
