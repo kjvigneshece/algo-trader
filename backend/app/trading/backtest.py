@@ -302,22 +302,11 @@ def _is_intraday_df(df: pd.DataFrame) -> bool:
 
 
 def _build_candles(df: pd.DataFrame, symbol: str = "") -> list:
-    from datetime import timezone, timedelta, datetime
-    _IST = timezone(timedelta(hours=5, minutes=30))
-    is_commodity = symbol.upper() in _MCX_BACKTEST
-    is_intraday  = _is_intraday_df(df)
-
     out = []
     for idx in range(len(df)):
         ts = _row_ts(df, idx)
         if not ts:
             continue
-        # Filter non-commodity intraday candles to trading hours (9:00 AM – 3:35 PM IST)
-        if is_intraday and not is_commodity:
-            dt_ist = datetime.fromtimestamp(ts, tz=_IST)
-            h, m = dt_ist.hour, dt_ist.minute
-            if not ((h == 9) or (10 <= h <= 14) or (h == 15 and m <= 35)):
-                continue
         row = df.iloc[idx]
         try:
             out.append({
