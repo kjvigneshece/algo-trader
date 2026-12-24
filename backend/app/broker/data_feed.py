@@ -222,38 +222,64 @@ def get_yf_symbol(symbol: str) -> str:
 # ---------------------------------------------------------------------------
 # Candles
 # ---------------------------------------------------------------------------
+_ANGEL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "1d"}
+_PERIOD_TO_DAYS  = {"1d": 2, "5d": 7, "1mo": 35, "3mo": 95, "6mo": 185, "1y": 370, "2y": 740}
+
 def _fetch_ohlcv(symbol: str, interval: str, period: Optional[str]) -> dict:
-    yf_symbol = get_yf_symbol(symbol)
-    yf_period = period or PERIOD_MAP.get(interval, "5d")
+    yf_symbol  = get_yf_symbol(symbol)
+    yf_period  = period or PERIOD_MAP.get(interval, "5d")
     is_commodity = symbol.upper() in COMMODITIES
-    ticker = yf.Ticker(yf_symbol)
-    # prepost=True fetches the full 23-hour globex session for commodity futures
-    df = ticker.history(period=yf_period, interval=interval, prepost=is_commodity)
-    if df.empty:
-        return {"error": f"No data for {symbol}", "candles": []}
-    df = df.reset_index()
-    df.columns = [str(c).lower() for c in df.columns]
+
+    df             = None
+    from_angel_one = False
+
+    # ── Primary: Angel One when connected (real NSE/MCX data, correct IST timestamps) ──
+    if interval in _ANGEL_INTERVALS:
+        try:
+            from app.broker.angel_one import is_connected, get_historical_chunked
+            if is_connected():
+                days  = _PERIOD_TO_DAYS.get(yf_period, 35)
+                start = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+                end   = datetime.now().strftime("%Y-%m-%d")
+                ao_df = get_historical_chunked(symbol.upper(), start, end, interval)
+                if not ao_df.empty and len(ao_df) >= 5:
+                    df = ao_df.reset_index()
+                    df.columns = [str(c).lower() for c in df.columns]
+                    from_angel_one = True
+                    logger.info("Angel One live chart: %d %s candles for %s", len(df), interval, symbol)
+        except Exception as e:
+            logger.debug("Angel One live chart failed for %s: %s", symbol, e)
+
+    # ── Fallback: yfinance ────────────────────────────────────────────────────
+    if df is None or df.empty:
+        ticker = yf.Ticker(yf_symbol)
+        df = ticker.history(period=yf_period, interval=interval, prepost=is_commodity)
+        if df.empty:
+            return {"error": f"No data for {symbol}", "candles": []}
+        df = df.reset_index()
+        df.columns = [str(c).lower() for c in df.columns]
+
     date_col = "datetime" if "datetime" in df.columns else "date"
-    is_commodity = symbol.upper() in COMMODITIES
     candles = []
     for _, row in df.iterrows():
         ts = row[date_col]
         timestamp = int(ts.timestamp()) if hasattr(ts, "timestamp") else int(pd.Timestamp(ts).timestamp())
-        o = float(row["open"])
-        h = float(row["high"])
+        o  = float(row["open"])
+        h  = float(row["high"])
         lo = float(row["low"])
-        c = float(row["close"])
-        if is_commodity:
-            o = to_inr(symbol.upper(), o)
-            h = to_inr(symbol.upper(), h)
+        c  = float(row["close"])
+        # USD→INR conversion only for yfinance commodity proxies (Angel One already in INR)
+        if is_commodity and not from_angel_one:
+            o  = to_inr(symbol.upper(), o)
+            h  = to_inr(symbol.upper(), h)
             lo = to_inr(symbol.upper(), lo)
-            c = to_inr(symbol.upper(), c)
+            c  = to_inr(symbol.upper(), c)
         candles.append({
-            "time": timestamp,
-            "open": round(o, 2),
-            "high": round(h, 2),
-            "low": round(lo, 2),
-            "close": round(c, 2),
+            "time":   timestamp,
+            "open":   round(o,  2),
+            "high":   round(h,  2),
+            "low":    round(lo, 2),
+            "close":  round(c,  2),
             "volume": int(row["volume"]) if "volume" in row and not pd.isna(row["volume"]) else 0,
         })
     return {"symbol": symbol, "interval": interval, "candles": candles}
