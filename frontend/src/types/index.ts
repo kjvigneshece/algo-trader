@@ -30,10 +30,13 @@ export interface Suggestion {
   reasoning: string; key_levels: { support: number; resistance: number }
   source: 'groq' | 'rule_based'; lenses?: Lenses
 }
+export interface TrendBias {
+  interval: string; direction: 'BULLISH' | 'BEARISH' | 'NEUTRAL'; rsi?: number | null; aligned: boolean
+}
 export interface AnalysisResult {
   symbol: string; current_price: number; interval: string
   indicators: Indicators; patterns: Pattern[]; suggestion: Suggestion
-  insights?: string
+  trend_bias?: TrendBias | null; insights?: string
 }
 export interface Order {
   id: number; symbol: string; instrument_type: string; side: 'BUY' | 'SELL'

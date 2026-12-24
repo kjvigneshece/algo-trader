@@ -66,6 +66,18 @@ async def analyze(symbol: str, interval: str = Query("5m"), mode: str = Query("s
         symbol, price, interval, indicators, all_patterns, candles, trend_context, mode
     )
 
+    # Derive higher-TF bias for display in the frontend
+    trend_bias = None
+    if trend_context:
+        above = trend_context.get("price_above_ema50")
+        direction = "BULLISH" if above is True else "BEARISH" if above is False else "NEUTRAL"
+        trend_bias = {
+            "interval":  trend_interval,
+            "direction": direction,
+            "rsi":       trend_context.get("rsi"),
+            "aligned":   (direction == "BULLISH") == (suggestion.get("direction") == "CE"),
+        }
+
     return {
         "symbol":        symbol,
         "current_price": price,
@@ -73,5 +85,6 @@ async def analyze(symbol: str, interval: str = Query("5m"), mode: str = Query("s
         "indicators":    indicators,
         "patterns":      all_patterns,
         "suggestion":    suggestion,
+        "trend_bias":    trend_bias,
         "insights":      suggestion.pop("insights", None),
     }

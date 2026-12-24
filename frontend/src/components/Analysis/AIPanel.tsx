@@ -35,7 +35,7 @@ export default function AIPanel({ onTrade }: Props) {
     </div>
   )
 
-  const { suggestion: s, patterns, indicators } = analysis
+  const { suggestion: s, patterns, indicators, trend_bias } = analysis
   const TrendIcon = s.trend === 'BULLISH' ? TrendingUp : s.trend === 'BEARISH' ? TrendingDown : Minus
   const trendColor = s.trend === 'BULLISH' ? 'text-green-400' : s.trend === 'BEARISH' ? 'text-red-400' : 'text-gray-400'
   const dirColor = s.direction === 'CE' ? 'bg-green-600 hover:bg-green-500' : 'bg-red-600 hover:bg-red-500'
@@ -65,6 +65,22 @@ export default function AIPanel({ onTrade }: Props) {
         </div>
         <ConfBar value={s.confidence} />
       </div>
+
+      {/* Higher-timeframe bias banner */}
+      {trend_bias && (
+        <div className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs border ${
+          trend_bias.aligned
+            ? 'bg-green-900/20 border-green-800/40 text-green-400'
+            : 'bg-orange-900/20 border-orange-800/40 text-orange-400'
+        }`}>
+          <span>
+            <span className="text-gray-500 mr-1">{trend_bias.interval.toUpperCase()} Trend:</span>
+            <span className="font-semibold">{trend_bias.direction}</span>
+            {trend_bias.rsi != null && <span className="text-gray-500 ml-1">(RSI {trend_bias.rsi.toFixed(0)})</span>}
+          </span>
+          <span>{trend_bias.aligned ? '✓ Aligned' : '⚠ Counter-trend'}</span>
+        </div>
+      )}
 
       <div className="grid grid-cols-3 gap-2 text-center text-sm">
         <div className="bg-gray-800 rounded-lg p-2"><div className="text-gray-400 text-xs mb-1">Entry</div><div className="font-bold text-white">&#8377;{s.entry.toLocaleString('en-IN')}</div></div>

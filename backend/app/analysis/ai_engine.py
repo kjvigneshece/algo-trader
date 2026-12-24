@@ -29,6 +29,12 @@ For every analysis you simultaneously apply SEVEN lenses and synthesise them int
 6. CORRELATION— note whether this move is in sync or diverging from NIFTY 50 / sector trend
 7. SIGNAL     — synthesise all six lenses into one high-probability CE or PE trade
 
+CRITICAL RULE — Higher-Timeframe Alignment:
+When Higher-Timeframe Trend data is provided, your CE/PE direction MUST align with it
+UNLESS RSI shows clear overbought (>70) or oversold (<30) AND at least 2 chart patterns
+confirm a reversal. A short-term pullback on a lower timeframe is NOT enough reason to
+go counter-trend. Favour the higher-timeframe direction in all borderline cases.
+
 Always respond in valid JSON — no other text."""
 
 PROMPT_TEMPLATE = """Analyse this Indian market data applying all 7 lenses (edge, regime, session, traps, entry, correlation, signal):
