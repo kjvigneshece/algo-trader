@@ -28,7 +28,7 @@ export interface Suggestion {
   direction: 'CE' | 'PE'; entry: number; target: number; stop_loss: number
   confidence: number; risk_reward: number; trend: 'BULLISH' | 'BEARISH' | 'NEUTRAL'
   reasoning: string; key_levels: { support: number; resistance: number }
-  source: 'groq' | 'rule_based'; lenses?: Lenses
+  source: 'groq' | 'rule_based'; model?: string; lenses?: Lenses
 }
 export interface TrendBias {
   interval: string; direction: 'BULLISH' | 'BEARISH' | 'NEUTRAL'; rsi?: number | null; aligned: boolean
