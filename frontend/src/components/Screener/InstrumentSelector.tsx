@@ -1,10 +1,12 @@
-import { useState, useEffect } from 'react'
+﻿import { useState, useEffect } from 'react'
 import axios from 'axios'
 import { Search } from 'lucide-react'
 import { useTraderStore } from '../../store'
 import type { InstrumentOption } from '../../types'
 
-const API = import.meta.env.VITE_API_URL || ''
+import { getApi } from '../../lib/api'
+
+const API = getApi
 const QUICK = [
   { symbol: 'NIFTY', type: 'INDEX' as const }, { symbol: 'BANKNIFTY', type: 'INDEX' as const },
   { symbol: 'FINNIFTY', type: 'INDEX' as const }, { symbol: 'SENSEX', type: 'INDEX' as const },
@@ -24,7 +26,7 @@ export default function InstrumentSelector() {
   useEffect(() => {
     if (!query.trim()) { setResults([]); return }
     const t = setTimeout(() => {
-      axios.get(`${API}/api/market/search?q=${encodeURIComponent(query.trim().toUpperCase())}`)
+      axios.get(`${API()}/api/market/search?q=${encodeURIComponent(query.trim().toUpperCase())}`)
         .then(r => setResults(Array.isArray(r.data) ? r.data : []))
         .catch(() => setResults([]))
     }, 300)

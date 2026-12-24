@@ -1,10 +1,12 @@
-import { useEffect, useState, useCallback } from 'react'
+﻿import { useEffect, useState, useCallback } from 'react'
 import axios from 'axios'
 import { RefreshCw, TrendingUp, TrendingDown, Minus } from 'lucide-react'
 import { useTraderStore } from '../../store'
 import { useOrders } from '../../hooks/useOrders'
 
-const API = import.meta.env.VITE_API_URL || ''
+import { getApi } from '../../lib/api'
+
+const API = getApi
 
 interface OptionRow {
   strike: number
@@ -46,7 +48,7 @@ export default function OptionsChain() {
   const fetchChain = useCallback(async (sym: string, exp?: string) => {
     setLoading(true)
     try {
-      const url = `${API}/api/market/options/${sym}${exp ? `?expiry=${encodeURIComponent(exp)}` : ''}`
+      const url = `${API()}/api/market/options/${sym}${exp ? `?expiry=${encodeURIComponent(exp)}` : ''}`
       const r = await axios.get(url)
       setData(r.data)
       setLastFetch(new Date())

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+﻿import { useState, useCallback, useEffect, useRef } from 'react'
 import { Toaster } from 'react-hot-toast'
 import axios from 'axios'
 import { useTraderStore } from '../store'
@@ -8,7 +8,9 @@ import LiveChart from '../components/Chart/LiveChart'
 import PositionsPanel from '../components/Orders/PositionsPanel'
 import { Search } from 'lucide-react'
 
-const API = import.meta.env.VITE_API_URL || ''
+import { getApi } from '../lib/api'
+
+const API = getApi
 const INTERVALS = ['1m', '5m', '15m', '30m', '1h', '1d']
 
 const TYPE_COLOR: Record<string, string> = {
@@ -48,7 +50,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!searchQuery.trim()) { setSearchResults([]); return }
     const t = setTimeout(() => {
-      axios.get(`${API}/api/market/search?q=${encodeURIComponent(searchQuery.trim().toUpperCase())}`)
+      axios.get(`${API()}/api/market/search?q=${encodeURIComponent(searchQuery.trim().toUpperCase())}`)
         .then(r => setSearchResults(Array.isArray(r.data) ? r.data : []))
         .catch(() => setSearchResults([]))
     }, 300)

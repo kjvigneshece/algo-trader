@@ -1,8 +1,10 @@
-import { useState, useEffect, useRef } from 'react'
+﻿import { useState, useEffect, useRef } from 'react'
 import { Play, Square, Wifi, WifiOff, ExternalLink, Bot, AlertCircle } from 'lucide-react'
 import type { AlgoConfig, AlgoStatus } from '../../types'
 
-const API = import.meta.env.VITE_API_URL || ''
+import { getApi } from '../../lib/api'
+
+const API = getApi
 
 export default function AlgoPanel() {
   const [mode, setMode] = useState<'paper' | 'live'>('paper')
@@ -39,7 +41,7 @@ export default function AlgoPanel() {
 
   async function fetchStatus() {
     try {
-      const r = await fetch(`${API}/api/algo/status`)
+      const r = await fetch(`${API()}/api/algo/status`)
       const data = await r.json()
       setSessions(data.sessions || [])
     } catch { /* ignore */ }
@@ -47,7 +49,7 @@ export default function AlgoPanel() {
 
   async function fetchAngelStatus() {
     try {
-      const r = await fetch(`${API}/api/algo/angelone/status`)
+      const r = await fetch(`${API()}/api/algo/angelone/status`)
       const data = await r.json()
       setAngelConnected(data.connected ?? false)
     } catch { /* ignore */ }
@@ -55,7 +57,7 @@ export default function AlgoPanel() {
 
   async function fetchZerodhaStatus() {
     try {
-      const r = await fetch(`${API}/api/algo/zerodha/status`)
+      const r = await fetch(`${API()}/api/algo/zerodha/status`)
       const data = await r.json()
       setZerodhaConnected(data.connected ?? false)
     } catch { /* ignore */ }
@@ -89,7 +91,7 @@ export default function AlgoPanel() {
         validity,
         zerodha_symbol: mode === 'live' && broker === 'zerodha' ? zerodhaSymbol || undefined : undefined,
       }
-      const r = await fetch(`${API}/api/algo/start`, {
+      const r = await fetch(`${API()}/api/algo/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config),
@@ -109,7 +111,7 @@ export default function AlgoPanel() {
   async function handleStop() {
     setLoading(true)
     try {
-      await fetch(`${API}/api/algo/stop/${symbol.toUpperCase()}`, { method: 'POST' })
+      await fetch(`${API()}/api/algo/stop/${symbol.toUpperCase()}`, { method: 'POST' })
       await fetchStatus()
       if (pollRef.current) clearInterval(pollRef.current)
     } finally {
@@ -120,7 +122,7 @@ export default function AlgoPanel() {
   async function handleAngelOneConnect() {
     setAngelLoading(true)
     try {
-      const r = await fetch(`${API}/api/algo/angelone/connect`, {
+      const r = await fetch(`${API()}/api/algo/angelone/connect`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -141,7 +143,7 @@ export default function AlgoPanel() {
   async function handleZerodhaConnect() {
     setZerodhaLoading(true)
     try {
-      const r = await fetch(`${API}/api/algo/zerodha/connect`, {
+      const r = await fetch(`${API()}/api/algo/zerodha/connect`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ api_key: apiKey, api_secret: apiSecret, access_token: accessToken || undefined }),
@@ -154,7 +156,7 @@ export default function AlgoPanel() {
   }
 
   async function handleZerodhaLoginUrl() {
-    const r = await fetch(`${API}/api/algo/zerodha/login-url`)
+    const r = await fetch(`${API()}/api/algo/zerodha/login-url`)
     const data = await r.json()
     if (data.login_url) window.open(data.login_url, '_blank')
   }

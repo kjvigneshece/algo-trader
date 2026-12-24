@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { useTraderStore } from '../store'
 import { useOrders } from '../hooks/useOrders'
 import BacktestPanel from '../components/Backtest/BacktestPanel'
 import type { Order } from '../types'
 
-const API = import.meta.env.VITE_API_URL || ''
+import { getApi } from '../lib/api'
+
+const API = getApi
 
 function toDateStr(d: Date) { return d.toISOString().split('T')[0] }
 
@@ -31,7 +33,7 @@ export default function Reports() {
   const fetchOrders = async (f: string, t: string) => {
     setLoading(true)
     try {
-      const r = await axios.get(`${API}/api/trade/orders/range?from_date=${f}&to_date=${t}`)
+      const r = await axios.get(`${API()}/api/trade/orders/range?from_date=${f}&to_date=${t}`)
       setOrders(Array.isArray(r.data) ? r.data : [])
     } catch { setOrders([]) }
     finally { setLoading(false) }

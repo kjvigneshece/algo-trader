@@ -1,9 +1,11 @@
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import { TrendingUp, TrendingDown, Minus, RefreshCw } from 'lucide-react'
 import { useTraderStore } from '../../store'
 import axios from 'axios'
 
-const API = import.meta.env.VITE_API_URL || ''
+import { getApi } from '../../lib/api'
+
+const API = getApi
 
 interface Props { onTrade: (dir: 'CE' | 'PE', entry: number, target: number, sl: number) => void }
 
@@ -20,7 +22,7 @@ export default function AIPanel({ onTrade }: Props) {
     if (!selectedSymbol) return
     setLoading(true)
     try {
-      const r = await axios.get(`${API}/api/analysis/${selectedSymbol}?interval=${selectedInterval}`)
+      const r = await axios.get(`${API()}/api/analysis/${selectedSymbol}?interval=${selectedInterval}`)
       setAnalysis(r.data)
     } catch (e) { console.error(e) }
     finally { setLoading(false) }

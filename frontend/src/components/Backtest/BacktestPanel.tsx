@@ -1,9 +1,11 @@
-import { useState, useEffect, useRef } from 'react'
+﻿import { useState, useEffect, useRef } from 'react'
 import axios from 'axios'
 import { Play, Sparkles, ChevronDown, ChevronUp, Search } from 'lucide-react'
 import type { BacktestResult } from '../../types'
 
-const API = import.meta.env.VITE_API_URL || ''
+import { getApi } from '../../lib/api'
+
+const API = getApi
 
 const STRATEGIES = [
   { key: 'orb_15min',    name: '15-Min Opening Range Breakout' },
@@ -69,7 +71,7 @@ function SymbolSearch({ value, onChange }: { value: string; onChange: (s: string
   useEffect(() => {
     if (!query.trim() || query === value) { setResults([]); return }
     const t = setTimeout(() => {
-      axios.get(`${API}/api/market/search?q=${encodeURIComponent(query.toUpperCase())}`)
+      axios.get(`${API()}/api/market/search?q=${encodeURIComponent(query.toUpperCase())}`)
         .then(r => { setResults(r.data || []); setOpen(true) })
         .catch(() => setResults([]))
     }, 300)
@@ -175,7 +177,7 @@ function BuiltinTab() {
   const run = async () => {
     setLoading(true); setError('')
     try {
-      const r = await axios.post(`${API}/api/backtest/run`, form)
+      const r = await axios.post(`${API()}/api/backtest/run`, form)
       if (r.data.error) setError(r.data.error); else setResult(r.data)
     } catch (e: any) { setError(e?.response?.data?.detail || 'Backtest failed') }
     finally { setLoading(false) }
@@ -246,7 +248,7 @@ function CustomTab() {
     if (!desc.trim()) { setError('Please describe your strategy first.'); return }
     setLoading(true); setError('')
     try {
-      const r = await axios.post(`${API}/api/backtest/custom`, {
+      const r = await axios.post(`${API()}/api/backtest/custom`, {
         ...form, strategy_description: desc,
       })
       if (r.data.error) setError(r.data.error); else setResult(r.data)

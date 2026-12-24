@@ -2,6 +2,7 @@ import { Routes, Route, Link, useLocation } from 'react-router-dom'
 import { BarChart2, LayoutDashboard } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
 import Reports from './pages/Reports'
+import BackendSettings from './components/Settings/BackendSettings'
 
 export default function App() {
   const { pathname } = useLocation()
@@ -27,6 +28,9 @@ export default function App() {
         >
           <BarChart2 className="w-4 h-4" /> Reports
         </Link>
+        <div className="ml-auto">
+          <BackendSettings />
+        </div>
       </nav>
 
       <div className="flex-1 overflow-hidden">
