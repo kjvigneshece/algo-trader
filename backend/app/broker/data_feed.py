@@ -282,7 +282,7 @@ def _fetch_ohlcv(symbol: str, interval: str, period: Optional[str]) -> dict:
             "close":  round(c,  2),
             "volume": int(row["volume"]) if "volume" in row and not pd.isna(row["volume"]) else 0,
         })
-    return {"symbol": symbol, "interval": interval, "candles": candles}
+    return {"symbol": symbol, "interval": interval, "source": "angel_one" if from_angel_one else "yfinance", "candles": candles}
 
 
 def get_ohlcv(symbol: str, interval: str = "5m", period: Optional[str] = None) -> dict:
@@ -707,6 +707,7 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
                 df = get_historical_chunked(nse_sym, start_date, end.strftime("%Y-%m-%d"), interval)
                 if not df.empty and len(df) >= 10:
                     logger.info("Angel One intraday: %d rows for %s", len(df), nse_sym)
+                    df.attrs['source'] = 'angel_one'
                     return df
     except Exception as e:
         logger.debug("Angel One intraday attempt failed: %s", e)
@@ -739,6 +740,7 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
     combined = pd.concat(frames)
     combined = combined[~combined.index.duplicated(keep="first")]
     combined.sort_index(inplace=True)
+    combined.attrs['source'] = 'yfinance'
     return combined
 
 

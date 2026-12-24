@@ -11,9 +11,10 @@ interface Trade {
 interface Props {
   candles: Candle[]
   trades: Trade[]
+  source?: string
 }
 
-export default function BacktestChart({ candles, trades }: Props) {
+export default function BacktestChart({ candles, trades, source }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -110,7 +111,19 @@ export default function BacktestChart({ candles, trades }: Props) {
   return (
     <div className="mt-4 bg-gray-900 rounded-xl border border-gray-800 overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2 border-b border-gray-800">
-        <span className="text-sm font-semibold text-gray-300">Trade Chart</span>
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold text-gray-300">Trade Chart</span>
+          {source && (
+            <span className={`flex items-center gap-1 text-xs px-2 py-0.5 rounded-full ${
+              source === 'angel_one'
+                ? 'bg-blue-900/40 text-blue-300'
+                : 'bg-gray-800 text-gray-500'
+            }`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${source === 'angel_one' ? 'bg-blue-400' : 'bg-gray-500'}`} />
+              {source === 'angel_one' ? 'Angel One' : 'Yahoo Finance'}
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-4 text-xs text-gray-500">
           <span className="flex items-center gap-1">
             <span className="inline-block w-2 h-2 rounded-full bg-teal-500" />

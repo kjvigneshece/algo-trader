@@ -37,7 +37,7 @@ const DEFAULT_SUGGESTIONS = [
 export default function Dashboard() {
   const { selectedSymbol, selectedInterval, analysis, quote, setInterval, setSymbol,
           openOrders, todaysOrders } = useTraderStore()
-  const { candles, loading, lastUpdated } = useMarketData()
+  const { candles, source, loading, lastUpdated } = useMarketData()
   const { } = useOrders()
   const [showTradeForm, setShowTradeForm] = useState(false)
   const [tradeDefaults, setTradeDefaults] = useState<{ dir?: 'CE' | 'PE'; entry?: number; target?: number; sl?: number }>({})
@@ -165,7 +165,7 @@ export default function Dashboard() {
     </div>
   ) : (
     <LiveChart candles={candles} indicators={analysis?.indicators || null}
-      symbol={selectedSymbol} interval={selectedInterval} orders={chartOrders}
+      symbol={selectedSymbol} interval={selectedInterval} source={source} orders={chartOrders}
       patterns={analysis?.patterns} suggestion={analysis?.suggestion} />
   )
 

@@ -66,6 +66,7 @@ export interface BacktestResult {
     time_entry?: number; time_exit?: number
   }>
   candles?: Array<{ time: number; open: number; high: number; low: number; close: number }>
+  source?: string
 }
 export interface AlgoConfig {
   symbol: string; mode: 'paper' | 'live'; broker?: 'paper' | 'angel_one';

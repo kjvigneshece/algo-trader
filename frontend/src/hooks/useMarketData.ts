@@ -10,6 +10,7 @@ const ANALYSIS_REFRESH_MS = 60000 // AI analysis every 60s
 export function useMarketData() {
   const { selectedSymbol, selectedInterval, setAnalysis, setQuote } = useTraderStore()
   const [candles, setCandles] = useState<Candle[]>([])
+  const [source, setSource] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
@@ -18,6 +19,7 @@ export function useMarketData() {
     try {
       const r = await axios.get(`${API}/api/market/ohlcv/${sym}?interval=${interval}`)
       setCandles(r.data.candles || [])
+      setSource(r.data.source || '')
       setLastUpdated(new Date())
     } catch (e) { console.error(e) }
   }, [])
@@ -65,5 +67,5 @@ export function useMarketData() {
     }
   }, [selectedSymbol, selectedInterval])
 
-  return { candles, loading, lastUpdated }
+  return { candles, source, loading, lastUpdated }
 }

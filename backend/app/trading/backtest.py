@@ -415,6 +415,7 @@ def _simulate(df: pd.DataFrame, sig: pd.Series, strategy_label: str,
         "equity_curve":    equity,
         "trades":          done[:50],
         "candles":         _build_candles(df, symbol)[-3000:],
+        "source":          df.attrs.get("source", "yfinance"),
     }
 
 
@@ -556,6 +557,7 @@ def _run_orb(symbol: str, start_date: str, end_date: str,
         "equity_curve":    equity,
         "trades":          done[:50],
         "candles":         _build_candles(df, symbol)[-3000:],
+        "source":          df.attrs.get("source", "yfinance"),
     }
 
 def run_backtest(symbol, strategy, start_date, end_date,

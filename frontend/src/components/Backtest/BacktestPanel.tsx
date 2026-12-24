@@ -232,7 +232,7 @@ function BuiltinTab() {
         <>
           <ResultStats result={result} />
           {result.candles && result.candles.length > 0 && (
-            <BacktestChart candles={result.candles} trades={result.trades} />
+            <BacktestChart candles={result.candles} trades={result.trades} source={result.source} />
           )}
         </>
       )}
@@ -372,7 +372,7 @@ function CustomTab() {
           )}
           <ResultStats result={result} />
           {result.candles && result.candles.length > 0 && (
-            <BacktestChart candles={result.candles} trades={result.trades} />
+            <BacktestChart candles={result.candles} trades={result.trades} source={result.source} />
           )}
         </div>
       )}

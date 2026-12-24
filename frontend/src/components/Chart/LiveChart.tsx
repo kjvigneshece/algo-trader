@@ -8,6 +8,7 @@ interface Props {
   indicators: Indicators | null
   symbol: string
   interval: string
+  source?: string
   orders?: Order[]
   patterns?: Pattern[]
   suggestion?: Suggestion | null
@@ -38,7 +39,7 @@ function parseTs(s: string | null | undefined): number | null {
 
 type IndKey = 'bb' | 'ema20' | 'ema50' | 'vwap'
 
-export default function LiveChart({ candles, indicators, symbol, interval, orders, patterns, suggestion }: Props) {
+export default function LiveChart({ candles, indicators, symbol, interval, source, orders, patterns, suggestion }: Props) {
   const containerRef    = useRef<HTMLDivElement>(null)
   const chartRef        = useRef<any>(null)
   const candleSeriesRef = useRef<any>(null)
@@ -327,6 +328,16 @@ export default function LiveChart({ candles, indicators, symbol, interval, order
             <span className="px-1.5 py-0.5 rounded text-xs text-amber-400/80 bg-amber-900/20 ml-1">ORB</span>
           )}
         </div>
+        {source && (
+          <span className={`ml-2 flex items-center gap-1 text-xs px-2 py-0.5 rounded-full ${
+            source === 'angel_one'
+              ? 'bg-blue-900/40 text-blue-300'
+              : 'bg-gray-800 text-gray-500'
+          }`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${source === 'angel_one' ? 'bg-blue-400' : 'bg-gray-500'}`} />
+            {source === 'angel_one' ? 'Angel One' : 'Yahoo Finance'}
+          </span>
+        )}
         <button
           onClick={() => setFullscreen(f => !f)}
           className="ml-auto p-1 rounded text-gray-500 hover:text-white hover:bg-gray-700 transition-colors"
