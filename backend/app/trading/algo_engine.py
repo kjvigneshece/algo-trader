@@ -31,6 +31,29 @@ def _log(symbol: str, msg: str):
     _sessions[symbol]["log"] = _sessions[symbol]["log"][-20:]
 
 
+def _direction_opposes_position(direction: str, position_instrument: str) -> bool:
+    """Returns True if the new signal contradicts the existing position."""
+    # CE (bullish) conflicts with a PE (bearish) position and vice versa
+    if direction == "CE" and position_instrument == "PE":
+        return True
+    if direction == "PE" and position_instrument == "CE":
+        return True
+    return False
+
+
+async def _close_all_positions(db, symbol: str, current_price: float, reason: str):
+    """Close all OPEN positions and cancel all PENDING orders for the symbol."""
+    from app.trading.paper_engine import close_order, cancel_order, get_open_positions_for_symbol
+    positions = await get_open_positions_for_symbol(db, symbol)
+    for pos in positions:
+        if pos["status"] == "OPEN":
+            await close_order(db, pos["id"], current_price)
+            _log(symbol, f"Closed {pos['instrument_type']} position @ {current_price} [{reason}]")
+        elif pos["status"] == "PENDING":
+            await cancel_order(db, pos["id"])
+            _log(symbol, f"Cancelled pending {pos['instrument_type']} order [{reason}]")
+
+
 async def _run_cycle(symbol: str, config: dict):
     from app.broker.data_feed import get_ohlcv_async, get_quote
     from app.analysis.indicators import compute_indicators
@@ -43,8 +66,6 @@ async def _run_cycle(symbol: str, config: dict):
     quantity = config.get("quantity", 1)
     min_confidence = config.get("min_confidence", 65)
     validity_cfg = config.get("validity", "DAY")
-    mode = config.get("mode", "paper")
-    zerodha_symbol = config.get("zerodha_symbol")
 
     trend_tf_map = {"1m": "1h", "5m": "1h", "15m": "1h", "30m": "1h", "1h": "1d", "1d": "1d"}
     trend_interval = trend_tf_map.get(interval, "1h")
@@ -115,55 +136,56 @@ async def _run_cycle(symbol: str, config: dict):
 
         _log(symbol, f"Signal: {direction} conf={confidence}% src={source}")
 
-        if confidence < min_confidence:
-            _log(symbol, f"Skipped: confidence {confidence}% < threshold {min_confidence}%")
-            return
+        # Check existing positions and act on trend reversals
+        async with AsyncSessionLocal() as db:
+            existing = await get_open_positions_for_symbol(db, symbol)
 
-        # Determine validity
-        if validity_cfg == "auto":
-            trend = suggestion.get("trend", "NEUTRAL")
-            validity = "CNC" if (confidence >= 75 and trend in ("BULLISH", "BEARISH")) else "DAY"
-        else:
-            validity = validity_cfg
+            if existing:
+                open_pos = [p for p in existing if p["status"] == "OPEN"]
+                for pos in open_pos:
+                    pos_instrument = pos.get("instrument_type", "")
+                    if direction and confidence >= min_confidence and _direction_opposes_position(direction, pos_instrument):
+                        _log(symbol, f"Trend reversal: {pos_instrument} → {direction} (conf={confidence}%)")
+                        await _close_all_positions(db, symbol, price, f"TREND_REVERSAL_{direction}")
+                        existing = []  # cleared, allow new order below
+                        break
+                else:
+                    # No reversal needed — still have open positions, skip placing new order
+                    if existing:
+                        _log(symbol, f"Holding {len(existing)} position(s), signal: {direction} {confidence}%")
+                        return
 
-        if mode == "paper":
-            async with AsyncSessionLocal() as db:
-                existing = await get_open_positions_for_symbol(db, symbol)
-                if existing:
-                    _log(symbol, f"Skipped: already have {len(existing)} position(s) for {symbol}")
-                    return
-
-                side = "BUY" if direction == "CE" else "SELL"
-                instrument_type = direction
-                result = await place_order(
-                    db, symbol, instrument_type, side, quantity,
-                    entry, target, sl,
-                    notes=f"Algo [{source}] conf={confidence}%",
-                    order_type="MARKET",
-                    current_price=price,
-                    validity=validity,
-                )
-                _sessions[symbol]["last_order"] = {
-                    "direction": direction,
-                    "entry": price,
-                    "time": datetime.now(IST).strftime("%H:%M:%S"),
-                    "mode": "paper",
-                }
-                _log(symbol, f"Paper order placed: {side} {quantity}x {symbol} @ {price} validity={validity}")
-
-        elif mode == "live":
-            from app.trading.zerodha import place_live_order, is_connected
-            if not is_connected():
-                _log(symbol, "Live mode: Zerodha not connected")
+            # Place new order if confidence meets threshold
+            if confidence < min_confidence:
+                _log(symbol, f"Skipped: confidence {confidence}% < threshold {min_confidence}%")
                 return
-            result = await place_live_order(symbol, direction, quantity, validity, zerodha_symbol)
+
+            if not direction:
+                _log(symbol, "Skipped: no direction from AI")
+                return
+
+            if validity_cfg == "auto":
+                trend = suggestion.get("trend", "NEUTRAL")
+                validity = "CNC" if (confidence >= 75 and trend in ("BULLISH", "BEARISH")) else "DAY"
+            else:
+                validity = validity_cfg
+
+            side = "BUY" if direction == "CE" else "SELL"
+            result = await place_order(
+                db, symbol, direction, side, quantity,
+                entry, target, sl,
+                notes=f"Algo [{source}] conf={confidence}%",
+                order_type="MARKET",
+                current_price=price,
+                validity=validity,
+            )
             _sessions[symbol]["last_order"] = {
                 "direction": direction,
                 "entry": price,
                 "time": datetime.now(IST).strftime("%H:%M:%S"),
-                "mode": "live",
+                "mode": "paper",
             }
-            _log(symbol, f"Live order placed: {direction} {quantity}x order_id={result.get('order_id')}")
+            _log(symbol, f"Paper order: {side} {quantity}x {symbol} @ {price} validity={validity}")
 
     except asyncio.CancelledError:
         raise
@@ -175,7 +197,7 @@ async def _run_cycle(symbol: str, config: dict):
 async def _run_algo(symbol: str, config: dict):
     interval = config.get("interval", "5m")
     poll_secs = POLL_SECONDS.get(interval, 300)
-    _log(symbol, f"Algo started: mode={config.get('mode')} interval={interval} poll={poll_secs}s")
+    _log(symbol, f"Algo started: paper mode | interval={interval} poll={poll_secs}s")
     try:
         while True:
             if _is_market_hours():
@@ -207,7 +229,7 @@ async def start_algo(symbol: str, config: dict) -> dict:
     }
     task = asyncio.create_task(_run_algo(symbol, config))
     _sessions[symbol]["task"] = task
-    return {"status": "started", "symbol": symbol}
+    return {"status": "started", "symbol": symbol, "mode": "paper"}
 
 
 async def stop_algo(symbol: str) -> dict:
@@ -232,7 +254,7 @@ def get_all_status() -> list:
         cfg = s.get("config", {})
         result.append({
             "symbol": sym,
-            "mode": cfg.get("mode", "paper"),
+            "mode": "paper",
             "running": running,
             "interval": cfg.get("interval", "5m"),
             "quantity": cfg.get("quantity", 1),

@@ -1,26 +1,17 @@
 import { useState, useEffect, useRef } from 'react'
-import { Play, Square, Wifi, WifiOff, ExternalLink, Bot } from 'lucide-react'
+import { Play, Square, Bot } from 'lucide-react'
 import type { AlgoConfig, AlgoStatus } from '../../types'
 
 const API = import.meta.env.VITE_API_URL || ''
 
 export default function AlgoPanel() {
-  const [mode, setMode] = useState<'paper' | 'live'>('paper')
   const [symbol, setSymbol] = useState('NIFTY')
   const [quantity, setQuantity] = useState(1)
   const [minConfidence, setMinConfidence] = useState(65)
   const [interval, setInterval] = useState('5m')
   const [validity, setValidity] = useState<'DAY' | 'CNC' | 'auto'>('DAY')
-  const [zerodhaSymbol, setZerodhaSymbol] = useState('')
   const [sessions, setSessions] = useState<AlgoStatus[]>([])
   const [loading, setLoading] = useState(false)
-
-  // Zerodha credentials
-  const [apiKey, setApiKey] = useState('')
-  const [apiSecret, setApiSecret] = useState('')
-  const [accessToken, setAccessToken] = useState('')
-  const [zerodhaConnected, setZerodhaConnected] = useState(false)
-  const [zerodhaLoading, setZerodhaLoading] = useState(false)
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -35,17 +26,8 @@ export default function AlgoPanel() {
     } catch { /* ignore */ }
   }
 
-  async function fetchZerodhaStatus() {
-    try {
-      const r = await fetch(`${API}/api/algo/zerodha/status`)
-      const data = await r.json()
-      setZerodhaConnected(data.connected ?? false)
-    } catch { /* ignore */ }
-  }
-
   useEffect(() => {
     fetchStatus()
-    fetchZerodhaStatus()
   }, [])
 
   useEffect(() => {
@@ -61,12 +43,10 @@ export default function AlgoPanel() {
     try {
       const config: AlgoConfig = {
         symbol: symbol.toUpperCase(),
-        mode,
         interval,
         quantity,
         min_confidence: minConfidence,
         validity,
-        zerodha_symbol: zerodhaSymbol || undefined,
       }
       await fetch(`${API}/api/algo/start`, {
         method: 'POST',
@@ -91,50 +71,13 @@ export default function AlgoPanel() {
     }
   }
 
-  async function handleZerodhaConnect() {
-    setZerodhaLoading(true)
-    try {
-      const r = await fetch(`${API}/api/algo/zerodha/connect`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: apiKey, api_secret: apiSecret, access_token: accessToken || undefined }),
-      })
-      const data = await r.json()
-      setZerodhaConnected(data.connected ?? false)
-    } finally {
-      setZerodhaLoading(false)
-    }
-  }
-
-  async function handleZerodhaLoginUrl() {
-    const r = await fetch(`${API}/api/algo/zerodha/login-url`)
-    const data = await r.json()
-    if (data.login_url) window.open(data.login_url, '_blank')
-  }
-
   return (
     <div className="p-3 space-y-3 text-xs">
       {/* Header */}
       <div className="flex items-center gap-2">
         <Bot className="w-4 h-4 text-purple-400" />
         <span className="text-sm font-semibold text-white">Algo Trading</span>
-        <span className="ml-auto text-gray-500 text-xs">AI-driven auto orders</span>
-      </div>
-
-      {/* Paper / Live toggle */}
-      <div className="flex gap-1 bg-gray-800 rounded-lg p-1">
-        <button
-          onClick={() => setMode('paper')}
-          className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-colors ${mode === 'paper' ? 'bg-gray-600 text-white' : 'text-gray-500 hover:text-gray-300'}`}
-        >
-          Paper
-        </button>
-        <button
-          onClick={() => setMode('live')}
-          className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-colors ${mode === 'live' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-300'}`}
-        >
-          Live (Zerodha)
-        </button>
+        <span className="ml-auto px-2 py-0.5 rounded-full bg-gray-700 text-gray-400 text-xs">Paper</span>
       </div>
 
       {/* Settings */}
@@ -190,7 +133,9 @@ export default function AlgoPanel() {
         </div>
 
         <div>
-          <label className="text-gray-500 block mb-0.5">Min Confidence: <span className="text-white font-medium">{minConfidence}%</span></label>
+          <label className="text-gray-500 block mb-0.5">
+            Min Confidence: <span className="text-white font-medium">{minConfidence}%</span>
+          </label>
           <input
             type="range"
             min={50}
@@ -200,19 +145,6 @@ export default function AlgoPanel() {
             className="w-full accent-blue-500"
           />
         </div>
-
-        {mode === 'live' && (
-          <div>
-            <label className="text-gray-500 block mb-0.5">Zerodha Tradingsymbol (optional)</label>
-            <input
-              type="text"
-              value={zerodhaSymbol}
-              onChange={e => setZerodhaSymbol(e.target.value)}
-              className="w-full bg-gray-700 rounded px-2 py-1 text-white"
-              placeholder="NIFTY24DEC23000CE"
-            />
-          </div>
-        )}
       </div>
 
       {/* Start / Stop */}
@@ -238,7 +170,7 @@ export default function AlgoPanel() {
             <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${currentSession.running ? 'bg-green-900/60 text-green-300' : 'bg-gray-700 text-gray-400'}`}>
               {currentSession.running ? 'Running' : 'Stopped'}
             </span>
-            <span className="text-gray-500">mode: <span className="text-white">{currentSession.mode}</span></span>
+            <span className="text-gray-500 text-xs">{currentSession.interval} · {currentSession.validity}</span>
           </div>
 
           {currentSession.last_signal && (
@@ -259,12 +191,12 @@ export default function AlgoPanel() {
                 {currentSession.last_order.direction}
               </span>
               {' '}@ ₹{currentSession.last_order.entry}
-              <span className="text-gray-600 ml-1">({currentSession.last_order.mode}) {currentSession.last_order.time}</span>
+              <span className="text-gray-600 ml-1">{currentSession.last_order.time}</span>
             </div>
           )}
 
           {currentSession.log.length > 0 && (
-            <div className="bg-gray-900 rounded p-1.5 max-h-28 overflow-y-auto">
+            <div className="bg-gray-900 rounded p-1.5 max-h-32 overflow-y-auto">
               {[...currentSession.log].reverse().map((line, i) => (
                 <div key={i} className="font-mono text-gray-400 text-xs leading-5">{line}</div>
               ))}
@@ -283,7 +215,7 @@ export default function AlgoPanel() {
               <span className={`px-1.5 py-0.5 rounded text-xs ${s.running ? 'bg-green-900/60 text-green-300' : 'bg-gray-700 text-gray-400'}`}>
                 {s.running ? 'ON' : 'OFF'}
               </span>
-              <span className="text-gray-500">{s.mode} {s.interval}</span>
+              <span className="text-gray-500">{s.interval}</span>
               {s.last_signal && (
                 <span className={`ml-auto font-medium ${s.last_signal.direction === 'CE' ? 'text-green-400' : 'text-red-400'}`}>
                   {s.last_signal.direction} {s.last_signal.confidence}%
@@ -291,54 +223,6 @@ export default function AlgoPanel() {
               )}
             </div>
           ))}
-        </div>
-      )}
-
-      {/* Zerodha connection (live mode only) */}
-      {mode === 'live' && (
-        <div className="bg-gray-800 rounded-lg p-2.5 space-y-2 border border-blue-900/40">
-          <div className="flex items-center gap-2">
-            {zerodhaConnected
-              ? <><Wifi className="w-3.5 h-3.5 text-green-400" /><span className="text-green-400 font-medium">Zerodha Connected</span></>
-              : <><WifiOff className="w-3.5 h-3.5 text-red-400" /><span className="text-red-400 font-medium">Not Connected</span></>
-            }
-          </div>
-          <input
-            type="text"
-            value={apiKey}
-            onChange={e => setApiKey(e.target.value)}
-            className="w-full bg-gray-700 rounded px-2 py-1 text-white"
-            placeholder="API Key"
-          />
-          <input
-            type="password"
-            value={apiSecret}
-            onChange={e => setApiSecret(e.target.value)}
-            className="w-full bg-gray-700 rounded px-2 py-1 text-white"
-            placeholder="API Secret"
-          />
-          <input
-            type="text"
-            value={accessToken}
-            onChange={e => setAccessToken(e.target.value)}
-            className="w-full bg-gray-700 rounded px-2 py-1 text-white font-mono"
-            placeholder="Access Token (paste here)"
-          />
-          <div className="flex gap-2">
-            <button
-              onClick={handleZerodhaConnect}
-              disabled={zerodhaLoading || !apiKey}
-              className="flex-1 py-1.5 bg-blue-700 hover:bg-blue-600 rounded text-xs font-medium disabled:opacity-50"
-            >
-              {zerodhaLoading ? 'Connecting...' : 'Connect'}
-            </button>
-            <button
-              onClick={handleZerodhaLoginUrl}
-              className="flex items-center gap-1 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 rounded text-xs text-blue-400"
-            >
-              <ExternalLink className="w-3 h-3" /> Login URL
-            </button>
-          </div>
         </div>
       )}
     </div>
