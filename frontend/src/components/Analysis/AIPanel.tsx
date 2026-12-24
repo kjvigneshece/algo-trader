@@ -45,9 +45,6 @@ export default function AIPanel({ onTrade }: Props) {
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wide">AI Analysis</h2>
         <div className="flex items-center gap-2">
-          <span className={`text-xs px-1.5 py-0.5 rounded ${s.source === 'groq' ? 'bg-blue-900/60 text-blue-300' : 'bg-gray-800 text-gray-500'}`}>
-            {s.source === 'groq' ? 'Groq AI' : 'Rule-based'}
-          </span>
           <button onClick={refresh} className="p-1 text-gray-500 hover:text-gray-300 rounded hover:bg-gray-800" title="Refresh">
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>

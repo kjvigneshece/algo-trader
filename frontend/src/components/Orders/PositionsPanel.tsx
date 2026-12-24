@@ -50,10 +50,10 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
   const totalActivePnl = livePositions.reduce((sum, o) => sum + getLivePnl(o, symbolQuotes), 0)
 
   const TABS = [
-    { key: 'ai'        as Tab, label: 'AI Analysis', icon: <BrainCircuit className="w-3.5 h-3.5" /> },
-    { key: 'options'   as Tab, label: 'Options',     icon: <Layers className="w-3.5 h-3.5" /> },
-    { key: 'positions' as Tab, label: 'Positions',   icon: <Briefcase className="w-3.5 h-3.5" />, count: livePositions.length },
-    { key: 'orders'    as Tab, label: 'Orders',      icon: <List className="w-3.5 h-3.5" />,     count: pendingOrders.length },
+    { key: 'ai'        as Tab, label: 'AI',       icon: <BrainCircuit className="w-3.5 h-3.5" /> },
+    { key: 'options'   as Tab, label: 'Options',  icon: <Layers className="w-3.5 h-3.5" /> },
+    { key: 'positions' as Tab, label: 'Positions', icon: <Briefcase className="w-3.5 h-3.5" />, count: livePositions.length },
+    { key: 'orders'    as Tab, label: 'Orders',   icon: <List className="w-3.5 h-3.5" />,     count: pendingOrders.length },
   ]
 
   if (collapsed && mode === 'bar') {
@@ -97,7 +97,7 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
       <div className="flex items-center px-2 pt-1 shrink-0 border-b border-gray-800">
         {TABS.map(t => (
           <button key={t.key} onClick={() => setTab(t.key)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border-b-2 transition-colors ${
+            className={`flex items-center gap-1 px-2 py-1.5 text-xs font-medium border-b-2 transition-colors ${
               tab === t.key
                 ? 'text-blue-400 border-blue-500'
                 : 'text-gray-500 border-transparent hover:text-gray-300'
