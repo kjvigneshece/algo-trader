@@ -112,11 +112,6 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
           </button>
         ))}
         <div className="ml-auto flex items-center gap-1 pr-1">
-          {livePositions.length > 0 && (
-            <span className={`text-xs font-bold mr-2 ${totalActivePnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-              {totalActivePnl >= 0 ? '+' : ''}₹{totalActivePnl.toFixed(2)}
-            </span>
-          )}
           <button onClick={refresh} className="p-1 text-gray-500 hover:text-gray-300"><RefreshCw className="w-3 h-3" /></button>
           {!isSidebar && (
             <button onClick={() => setCollapsed(true)} className="p-1 text-gray-500 hover:text-gray-300"><ChevronDown className="w-4 h-4" /></button>
@@ -245,6 +240,19 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
             }
           </div>
         )}
+      </div>
+
+      {/* PnL footer — always visible at bottom */}
+      <div className="shrink-0 px-3 py-2 border-t border-gray-800 bg-gray-900">
+        <div className="flex items-center justify-between">
+          <div className="text-xs text-gray-500 flex gap-3">
+            <span>{livePositions.length} Open</span>
+            {pendingOrders.length > 0 && <span>· {pendingOrders.length} Pending</span>}
+          </div>
+          <div className={`text-sm font-bold ${totalActivePnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+            P&L: {totalActivePnl >= 0 ? '+' : ''}₹{totalActivePnl.toFixed(2)}
+          </div>
+        </div>
       </div>
     </div>
   )

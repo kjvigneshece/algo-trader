@@ -7,8 +7,6 @@ from app.analysis.ai_engine import analyze_with_groq
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
 
-# For every short-term interval, also fetch the 1H for trend direction.
-# This keeps the CE/PE recommendation stable when switching 5m→15m→30m.
 TREND_TF = {
     "1m":  "1h",
     "5m":  "1h",
@@ -19,11 +17,10 @@ TREND_TF = {
 }
 
 @router.get("/{symbol}")
-async def analyze(symbol: str, interval: str = Query("5m")):
+async def analyze(symbol: str, interval: str = Query("5m"), mode: str = Query("standard")):
     trend_interval = TREND_TF.get(interval, "1h")
     fetch_trend = trend_interval != interval
 
-    # Fetch both timeframes in parallel to keep latency low
     tasks = [get_ohlcv_async(symbol, interval)]
     if fetch_trend:
         tasks.append(get_ohlcv_async(symbol, trend_interval))
@@ -41,11 +38,9 @@ async def analyze(symbol: str, interval: str = Query("5m")):
     quote = get_quote(symbol)
     price = quote.get("ltp") or (candles[-1]["close"] if candles else 0)
 
-    # Indicators + patterns for the selected (entry) interval
     indicators = compute_indicators(candles)
     patterns   = detect_patterns(candles)
 
-    # Higher-timeframe trend context
     trend_context  = None
     trend_patterns = []
     if fetch_trend and candles_trend:
@@ -62,14 +57,13 @@ async def analyze(symbol: str, interval: str = Query("5m")):
                 "macd":              ind_t.get("macd"),
             }
 
-    # Merge patterns, labelling higher-TF ones so the AI knows the source
     all_patterns = patterns + [
         {**p, "name": f"{p['name']} [{trend_interval.upper()}]"}
         for p in trend_patterns[:3]
     ]
 
     suggestion = analyze_with_groq(
-        symbol, price, interval, indicators, all_patterns, candles, trend_context
+        symbol, price, interval, indicators, all_patterns, candles, trend_context, mode
     )
 
     return {
@@ -79,4 +73,5 @@ async def analyze(symbol: str, interval: str = Query("5m")):
         "indicators":    indicators,
         "patterns":      all_patterns,
         "suggestion":    suggestion,
+        "insights":      suggestion.pop("insights", None),
     }

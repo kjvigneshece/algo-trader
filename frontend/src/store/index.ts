@@ -6,6 +6,7 @@ interface TraderState {
   analysis: AnalysisResult | null; quote: Quote | null
   openOrders: Order[]; todaysOrders: Order[]; pnlSummary: PnLSummary | null
   symbolQuotes: Record<string, number>
+  analysisMode: string
   setSymbol: (sym: string, type: string) => void
   setInterval: (interval: string) => void
   setAnalysis: (a: AnalysisResult | null) => void
@@ -14,12 +15,13 @@ interface TraderState {
   setTodaysOrders: (orders: Order[]) => void
   setPnlSummary: (p: PnLSummary) => void
   setSymbolQuotes: (q: Record<string, number>) => void
+  setAnalysisMode: (mode: string) => void
 }
 
 export const useTraderStore = create<TraderState>((set) => ({
   selectedSymbol: 'NIFTY', selectedInterval: '5m', selectedInstrumentType: 'INDEX',
   analysis: null, quote: null, openOrders: [], todaysOrders: [], pnlSummary: null,
-  symbolQuotes: {},
+  symbolQuotes: {}, analysisMode: 'standard',
   setSymbol: (sym, type) => set({ selectedSymbol: sym, selectedInstrumentType: type, analysis: null }),
   setInterval: (interval) => set({ selectedInterval: interval }),
   setAnalysis: (a) => set({ analysis: a }),
@@ -28,4 +30,5 @@ export const useTraderStore = create<TraderState>((set) => ({
   setTodaysOrders: (orders) => set({ todaysOrders: orders }),
   setPnlSummary: (p) => set({ pnlSummary: p }),
   setSymbolQuotes: (q) => set({ symbolQuotes: q }),
+  setAnalysisMode: (mode) => set({ analysisMode: mode }),
 }))

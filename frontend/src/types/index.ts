@@ -29,6 +29,7 @@ export interface Suggestion {
 export interface AnalysisResult {
   symbol: string; current_price: number; interval: string
   indicators: Indicators; patterns: Pattern[]; suggestion: Suggestion
+  insights?: string
 }
 export interface Order {
   id: number; symbol: string; instrument_type: string; side: 'BUY' | 'SELL'

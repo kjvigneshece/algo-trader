@@ -24,10 +24,11 @@ export function useMarketData() {
 
   const fetchAnalysis = useCallback(async (sym: string, interval: string) => {
     try {
-      const r = await axios.get(`${API}/api/analysis/${sym}?interval=${interval}`)
+      const mode = useTraderStore.getState().analysisMode
+      const r = await axios.get(`${API}/api/analysis/${sym}?interval=${interval}&mode=${mode}`)
       setAnalysis(r.data)
     } catch (e) { console.error(e) }
-  }, [])
+  }, [setAnalysis])
 
   useEffect(() => {
     if (!selectedSymbol) return
