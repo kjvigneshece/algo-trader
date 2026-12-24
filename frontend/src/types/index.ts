@@ -60,7 +60,12 @@ export interface BacktestResult {
   total_trades: number; winning_trades: number; losing_trades: number
   win_rate: number; avg_win: number; avg_loss: number; max_drawdown: number; sharpe_ratio: number
   equity_curve: Array<{ date: string; equity: number }>
-  trades: Array<{ type: string; price: number; date: string; exit?: number; pnl?: number }>
+  trades: Array<{
+    type: string; price: number; date: string
+    exit?: number; pnl?: number; date_exit?: string; exit_reason?: string
+    time_entry?: number; time_exit?: number
+  }>
+  candles?: Array<{ time: number; open: number; high: number; low: number; close: number }>
 }
 export interface AlgoConfig {
   symbol: string; mode: 'paper' | 'live'; broker?: 'paper' | 'angel_one';

@@ -225,14 +225,24 @@ Respond with ONLY this JSON:
 
 
 def _groq_parse_strategy(description: str) -> dict:
-    if not settings.groq_api_key:
+    import sqlite3
+    def _get_setting(key: str) -> str:
+        try:
+            con = sqlite3.connect("algo_trader.db")
+            row = con.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+            con.close()
+            return row[0] if row else ""
+        except Exception:
+            return ""
+    groq_key = _get_setting("cfg_groq_api_key") or os.getenv("GROQ_API_KEY", "")
+    model    = _get_setting("cfg_groq_model") or "openai/gpt-oss-120b"
+    if not groq_key:
         raise ValueError(
-            "AI custom strategy requires GROQ_API_KEY. "
-            "Set it in Render → Environment Variables."
+            "AI custom strategy requires a Groq API key. "
+            "Add it in Settings → Groq AI or set GROQ_API_KEY in Render environment variables."
         )
     from groq import Groq
-    client = Groq(api_key=settings.groq_api_key)
-    model  = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    client = Groq(api_key=groq_key)
     resp   = client.chat.completions.create(
         model=model,
         messages=[
@@ -252,6 +262,41 @@ def _groq_parse_strategy(description: str) -> dict:
 
 # ─── Simulation engine (shared) ─────────────────────────────────────────────
 
+def _row_ts(df: pd.DataFrame, idx: int) -> int:
+    """Return unix timestamp for row idx, handling daily and intraday df layouts."""
+    row = df.iloc[idx]
+    for col in ("date", "datetime", "Datetime", "Date"):
+        if col in df.columns:
+            try:
+                return int(pd.Timestamp(row[col]).timestamp())
+            except Exception:
+                pass
+    ix = df.index[idx]
+    try:
+        return int(pd.Timestamp(ix).timestamp())
+    except Exception:
+        return 0
+
+
+def _build_candles(df: pd.DataFrame) -> list:
+    out = []
+    for idx in range(len(df)):
+        ts = _row_ts(df, idx)
+        if not ts:
+            continue
+        row = df.iloc[idx]
+        try:
+            out.append({
+                "time":  ts,
+                "open":  round(float(row["open"]),  2),
+                "high":  round(float(row["high"]),  2),
+                "low":   round(float(row["low"]),   2),
+                "close": round(float(row["close"]), 2),
+            })
+        except Exception:
+            pass
+    return out
+
 def _simulate(df: pd.DataFrame, sig: pd.Series, strategy_label: str,
               symbol: str, start_date: str, end_date: str,
               initial_capital: float, qty: int) -> dict:
@@ -264,23 +309,24 @@ def _simulate(df: pd.DataFrame, sig: pd.Series, strategy_label: str,
         s  = sig.iloc[idx]
         cp = float(close.iloc[idx])
         dt = str(df.iloc[idx].get("date", df.index[idx]) if "date" in df.columns else df.index[idx])
+        ts = _row_ts(df, idx)
 
         if s == 1 and pos == 0:
             pos, ep = qty, cp
-            trades.append({"type": "BUY", "price": cp, "date": dt})
+            trades.append({"type": "BUY", "price": cp, "date": dt, "time_entry": ts})
         elif s == -1 and pos > 0:
             pnl = (cp - ep) * pos
             capital += pnl
-            trades[-1].update({"exit": cp, "pnl": round(pnl, 2), "date_exit": dt})
+            trades[-1].update({"exit": cp, "pnl": round(pnl, 2), "date_exit": dt, "time_exit": ts})
             pos = 0
             equity.append({"date": dt, "equity": round(capital, 2)})
         elif s == -1 and pos == 0:
             pos, ep = -qty, cp
-            trades.append({"type": "SELL", "price": cp, "date": dt})
+            trades.append({"type": "SELL", "price": cp, "date": dt, "time_entry": ts})
         elif s == 1 and pos < 0:
             pnl = (ep - cp) * abs(pos)
             capital += pnl
-            trades[-1].update({"exit": cp, "pnl": round(pnl, 2), "date_exit": dt})
+            trades[-1].update({"exit": cp, "pnl": round(pnl, 2), "date_exit": dt, "time_exit": ts})
             pos = 0
             equity.append({"date": dt, "equity": round(capital, 2)})
 
@@ -316,6 +362,7 @@ def _simulate(df: pd.DataFrame, sig: pd.Series, strategy_label: str,
         "sharpe_ratio":    round(sharpe, 2),
         "equity_curve":    equity,
         "trades":          done[:50],
+        "candles":         _build_candles(df)[-3000:],
     }
 
 
@@ -367,30 +414,31 @@ def _run_orb(symbol: str, start_date: str, end_date: str,
             lo    = float(bar["low"])
             close = float(bar["close"])
             dt_s  = str(day)
+            bar_ts = int(pd.Timestamp(bar[dt_col]).timestamp()) if dt_col in grp.columns else 0
 
             if in_trade is None:
                 if hi >= buy_trigger:
                     in_trade    = "BUY"
                     entry_price = buy_trigger
                     sl          = entry_price - 20
-                    trades.append({"type": "BUY", "price": entry_price, "date": dt_s})
+                    trades.append({"type": "BUY", "price": entry_price, "date": dt_s, "time_entry": bar_ts})
                 elif lo <= sell_trigger:
                     in_trade    = "SELL"
                     entry_price = sell_trigger
                     sl          = entry_price + 20
-                    trades.append({"type": "SELL", "price": entry_price, "date": dt_s})
+                    trades.append({"type": "SELL", "price": entry_price, "date": dt_s, "time_entry": bar_ts})
 
             elif in_trade == "BUY":
                 profit = close - entry_price
                 if profit >= 40:
                     steps  = int((profit - 40) / 10)
                     new_sl = entry_price + steps * 10
-                    sl     = max(sl, new_sl)          # never move SL backwards
+                    sl     = max(sl, new_sl)
                 if lo <= sl:
                     pnl     = (sl - entry_price) * qty
                     capital += pnl
                     trades[-1].update({"exit": sl, "pnl": round(pnl, 2),
-                                       "date_exit": dt_s, "exit_reason": "TRAIL_SL"})
+                                       "date_exit": dt_s, "time_exit": bar_ts, "exit_reason": "TRAIL_SL"})
                     in_trade = None
                     equity.append({"date": dt_s, "equity": round(capital, 2)})
 
@@ -399,23 +447,24 @@ def _run_orb(symbol: str, start_date: str, end_date: str,
                 if profit >= 40:
                     steps  = int((profit - 40) / 10)
                     new_sl = entry_price - steps * 10
-                    sl     = min(sl, new_sl)          # never move SL backwards (for SELL: never increase)
+                    sl     = min(sl, new_sl)
                 if hi >= sl:
                     pnl     = (entry_price - sl) * qty
                     capital += pnl
                     trades[-1].update({"exit": sl, "pnl": round(pnl, 2),
-                                       "date_exit": dt_s, "exit_reason": "TRAIL_SL"})
+                                       "date_exit": dt_s, "time_exit": bar_ts, "exit_reason": "TRAIL_SL"})
                     in_trade = None
                     equity.append({"date": dt_s, "equity": round(capital, 2)})
 
         # End of day: square off any open position at last close
         if in_trade and trades and "pnl" not in trades[-1]:
             last_close = float(grp["close"].iloc[-1])
+            last_ts = int(pd.Timestamp(grp.iloc[-1][dt_col]).timestamp()) if dt_col in grp.columns else 0
             pnl = (last_close - entry_price) * qty if in_trade == "BUY" \
                   else (entry_price - last_close) * qty
             capital += pnl
             trades[-1].update({"exit": last_close, "pnl": round(pnl, 2),
-                                "date_exit": str(day), "exit_reason": "EOD"})
+                                "date_exit": str(day), "time_exit": last_ts, "exit_reason": "EOD"})
             equity.append({"date": str(day), "equity": round(capital, 2)})
 
     done = [t for t in trades if "pnl" in t]
@@ -454,10 +503,8 @@ def _run_orb(symbol: str, start_date: str, end_date: str,
         "sharpe_ratio":    round(sharpe, 2),
         "equity_curve":    equity,
         "trades":          done[:50],
+        "candles":         _build_candles(df)[-3000:],
     }
-
-
-# ─── Built-in strategy runner ────────────────────────────────────────────────
 
 def run_backtest(symbol, strategy, start_date, end_date,
                  interval="1d", initial_capital=100000.0, qty=1) -> dict:

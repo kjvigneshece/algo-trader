@@ -2,7 +2,7 @@
 import axios from 'axios'
 import { Play, Sparkles, ChevronDown, ChevronUp, Search } from 'lucide-react'
 import type { BacktestResult } from '../../types'
-
+import BacktestChart from './BacktestChart'
 import { getApi } from '../../lib/api'
 
 const API = getApi
@@ -228,7 +228,14 @@ function BuiltinTab() {
         <Play className="w-4 h-4" />{loading ? 'Running…' : 'Run Backtest'}
       </button>
       {error && <p className="text-red-400 text-sm">{error}</p>}
-      {result && <ResultStats result={result} />}
+      {result && (
+        <>
+          <ResultStats result={result} />
+          {result.candles && result.candles.length > 0 && (
+            <BacktestChart candles={result.candles} trades={result.trades} />
+          )}
+        </>
+      )}
     </div>
   )
 }
@@ -364,6 +371,9 @@ function CustomTab() {
             </div>
           )}
           <ResultStats result={result} />
+          {result.candles && result.candles.length > 0 && (
+            <BacktestChart candles={result.candles} trades={result.trades} />
+          )}
         </div>
       )}
     </div>

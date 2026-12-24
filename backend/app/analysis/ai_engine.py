@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import re
 import sqlite3
 import time
@@ -27,6 +28,10 @@ def _get_app_setting(key: str) -> str:
         return row[0] if row else ""
     except Exception:
         return ""
+
+def _get_groq_key() -> str:
+    """DB setting first, fall back to Render env var GROQ_API_KEY."""
+    return _get_app_setting("cfg_groq_api_key") or os.getenv("GROQ_API_KEY", "")
 
 SYSTEM_PROMPT = """You are an elite Indian options trader and market analyst specialising in NSE/BSE markets.
 For every analysis you simultaneously apply SEVEN lenses and synthesise them into ONE recommendation:
@@ -191,8 +196,8 @@ def analyze_with_groq(
     trend_context: Optional[dict] = None,
     mode: str = "standard",
 ) -> dict:
-    # Read credentials and model exclusively from app_settings (Settings page)
-    groq_key     = _get_app_setting("cfg_groq_api_key")
+    # Read from Settings DB first, fall back to Render env var GROQ_API_KEY
+    groq_key     = _get_groq_key()
     model_choice = _get_app_setting("cfg_groq_model") or _DEFAULT_MODEL
     fallback_model = _DEFAULT_MODEL_FALLBACK
 
@@ -276,7 +281,7 @@ def analyze_with_groq(
 
 def groq_status() -> dict:
     """Return current Groq configuration state for the health endpoint."""
-    key   = _get_app_setting("cfg_groq_api_key")
+    key   = _get_groq_key()
     model = _get_app_setting("cfg_groq_model") or _DEFAULT_MODEL
     now   = time.time()
     return {
