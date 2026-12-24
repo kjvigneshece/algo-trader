@@ -236,8 +236,8 @@ def _fetch_ohlcv(symbol: str, interval: str, period: Optional[str]) -> dict:
     # ── Primary: Angel One when connected (real NSE/MCX data, correct IST timestamps) ──
     if interval in _ANGEL_INTERVALS:
         try:
-            from app.broker.angel_one import is_connected, get_historical_chunked
-            if is_connected():
+            from app.broker.angel_one import ensure_connected, get_historical_chunked
+            if ensure_connected():
                 days  = _PERIOD_TO_DAYS.get(yf_period, 35)
                 start = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
                 end   = datetime.now().strftime("%Y-%m-%d")
@@ -700,8 +700,8 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
 
     # ── Primary: Angel One (official NSE data, deeper history) ───────────────
     try:
-        from app.broker.angel_one import is_connected, get_historical_chunked
-        if is_connected():
+        from app.broker.angel_one import ensure_connected, get_historical_chunked
+        if ensure_connected():
             nse_sym = _yf_to_nse_sym(yf_symbol)
             if nse_sym:
                 df = get_historical_chunked(nse_sym, start_date, end.strftime("%Y-%m-%d"), interval)

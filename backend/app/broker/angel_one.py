@@ -47,6 +47,38 @@ def is_connected() -> bool:
     return bool(_session.get("auth_token"))
 
 
+def _load_creds_from_db() -> bool:
+    """Load Angel One credentials from app_settings DB into _creds. Returns True if all found."""
+    import sqlite3
+    def _get(key: str) -> str:
+        try:
+            con = sqlite3.connect("algo_trader.db")
+            row = con.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+            con.close()
+            return (row[0] or "").strip() if row else ""
+        except Exception:
+            return ""
+    api_key     = _get("cfg_angel_api_key")
+    client_id   = _get("cfg_angel_client_id")
+    password    = _get("cfg_angel_password")
+    totp_secret = _get("cfg_angel_totp_secret")
+    if all([api_key, client_id, password, totp_secret]):
+        _creds.update({"api_key": api_key, "client_id": client_id,
+                       "password": password, "totp_secret": totp_secret})
+        return True
+    return False
+
+
+def ensure_connected() -> bool:
+    """Return True if connected; auto-reconnect from DB credentials if not."""
+    if is_connected():
+        return True
+    if not _load_creds_from_db():
+        return False
+    result = connect()
+    return result.get("success", False)
+
+
 def connect() -> dict:
     global _sc
     if not _AVAILABLE:
@@ -83,6 +115,7 @@ def disconnect():
 
 
 def get_status() -> dict:
+    ensure_connected()   # auto-reconnect from DB if needed
     return {
         "connected": is_connected(),
         "client_id": _creds.get("client_id"),
@@ -172,7 +205,7 @@ MCX_SYMBOLS = {"GOLD", "SILVER", "CRUDEOIL", "NATURALGAS", "COPPER", "ZINC", "LE
 def get_historical_chunked(symbol: str, start_date: str, end_date: str,
                             interval: str = "15m") -> pd.DataFrame:
     """Download Angel One candles in chunks per interval limits."""
-    if not is_connected():
+    if not ensure_connected():
         return pd.DataFrame()
     limit_days = {
         "1m": 30, "3m": 60, "5m": 100, "10m": 100,
