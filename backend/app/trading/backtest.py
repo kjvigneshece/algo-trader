@@ -6,7 +6,8 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from app.broker.data_feed import get_yf_symbol, download_intraday_chunked
+from app.broker.data_feed import get_yf_symbol, download_intraday_chunked, \
+    get_nse_index_history_daily, get_nse_stock_history_daily, NSE_INDEX_NAMES
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,34 @@ STRATEGIES = {
     "supertrend":     "Supertrend (ATR)",
     "adx_trend":      "ADX Trend Filter",
 }
+
+# ─── Data fetcher: NSE MCP first, yfinance fallback ──────────────────────────
+
+def _fetch_daily(symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """
+    Fetch daily OHLCV. Tries NSE bhavcopy MCP first (official NSE data),
+    falls back to yfinance if NSE MCP returns no data.
+    """
+    nse_index_name = NSE_INDEX_NAMES.get(symbol.upper())
+    if nse_index_name:
+        df = get_nse_index_history_daily(nse_index_name, start_date, end_date)
+    else:
+        df = get_nse_stock_history_daily(symbol.upper(), start_date, end_date)
+
+    if not df.empty and len(df) >= 10:
+        df.columns = [c.lower() for c in df.columns]
+        logger.info("Using NSE MCP data for %s (%d rows)", symbol, len(df))
+        return df
+
+    logger.info("NSE MCP empty for %s, falling back to yfinance", symbol)
+    yf_sym = get_yf_symbol(symbol)
+    df = yf.download(yf_sym, start=start_date, end=end_date,
+                     interval="1d", progress=False, auto_adjust=True)
+    if df.empty:
+        return df
+    df.columns = [c[0].lower() if isinstance(c, tuple) else c.lower() for c in df.columns]
+    return df.reset_index()
+
 
 # ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -437,6 +466,8 @@ def run_backtest(symbol, strategy, start_date, end_date,
     yf_sym = get_yf_symbol(symbol)
     if interval in ("1m", "2m", "5m", "15m", "30m", "1h"):
         df = download_intraday_chunked(yf_sym, start_date, end_date, interval)
+    elif interval == "1d":
+        df = _fetch_daily(symbol, start_date, end_date)
     else:
         df = yf.download(yf_sym, start=start_date, end=end_date,
                          interval=interval, progress=False, auto_adjust=True)
@@ -444,7 +475,8 @@ def run_backtest(symbol, strategy, start_date, end_date,
         return {"error": f"Insufficient data for {symbol}"}
 
     df.columns = [c[0].lower() if isinstance(c, tuple) else c.lower() for c in df.columns]
-    df = df.reset_index()
+    if "date" not in df.columns and df.index.name:
+        df = df.reset_index()
 
     df = _compute_indicators_full(df)
     close = df["close"].squeeze()

@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Optional
 
+import httpx
 import pandas as pd
 import yfinance as yf
 
@@ -309,6 +310,181 @@ async def get_quote_async(symbol: str) -> dict:
 
 async def get_ohlcv_async(symbol: str, interval: str = "5m", period: Optional[str] = None) -> dict:
     return await asyncio.to_thread(get_ohlcv, symbol, interval, period)
+
+
+# ---------------------------------------------------------------------------
+# NSE India Official MCP — daily historical data
+# Endpoints: mcp.nseindia.in/bhavcopy/cm/mcp  (stocks + indices)
+#            mcp.nseindia.in/cmmkt/mcp         (live quotes)
+# ---------------------------------------------------------------------------
+_NSE_MCP_BHAVCOPY = "https://mcp.nseindia.in/bhavcopy/cm/mcp"
+_NSE_MCP_CMMKT    = "https://mcp.nseindia.in/cmmkt/mcp"
+_NSE_HEADERS = {
+    "Content-Type": "application/json",
+    "Accept":       "application/json",
+    "Origin":       "https://www.nseindia.com",
+}
+
+
+def _nse_mcp_call(url: str, method: str, params: dict) -> dict:
+    payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    with httpx.Client(timeout=20) as client:
+        r = client.post(url, json=payload, headers=_NSE_HEADERS)
+        r.raise_for_status()
+        data = r.json()
+        if "error" in data:
+            raise ValueError(f"NSE MCP error: {data['error']}")
+        return data.get("result", {})
+
+
+def _nse_tool_call(url: str, tool: str, args: dict) -> dict:
+    result = _nse_mcp_call(url, "tools/call", {"name": tool, "arguments": args})
+    # MCP tools/call returns {"content": [{"type": "text", "text": "..."}]}
+    content = result.get("content", [])
+    if content and content[0].get("type") == "text":
+        import json
+        return json.loads(content[0]["text"])
+    return result
+
+
+def get_nse_index_history_daily(index_name: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """
+    Fetch daily OHLCV for an NSE index (e.g. 'Nifty 50', 'Nifty Bank') using the
+    official NSE bhavcopy MCP server. Chains calls automatically for multi-year ranges.
+    Returns a DataFrame with columns: date, open, high, low, close, volume.
+    Falls back silently to empty DataFrame on any error.
+    """
+    frames = []
+    end = end_date
+    start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+
+    for _ in range(24):   # max 24 chunks × 12 months = 2 years
+        try:
+            data = _nse_tool_call(_NSE_MCP_BHAVCOPY, "get_index_history", {
+                "indexName": index_name,
+                "months": 3,
+                "endDate": end,
+            })
+        except Exception as e:
+            logger.warning("NSE MCP index history error: %s", e)
+            break
+
+        rows = data.get("history", [])
+        if rows:
+            df_chunk = pd.DataFrame(rows)
+            frames.append(df_chunk)
+
+        next_end = data.get("next_end_date")
+        if not next_end:
+            break
+        # stop when we've gone past our start date
+        if datetime.strptime(next_end, "%Y-%m-%d") < start_dt:
+            break
+        end = next_end
+
+    if not frames:
+        return pd.DataFrame()
+
+    df = pd.concat(frames, ignore_index=True)
+    df = df.drop_duplicates(subset=["date"])
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.sort_values("date").reset_index(drop=True)
+    # filter to requested range
+    df = df[(df["date"] >= start_date) & (df["date"] <= end_date)]
+
+    # normalise column names
+    rename = {"open": "open", "high": "high", "low": "low", "close": "close", "volume": "volume"}
+    df = df.rename(columns={k: v for k, v in rename.items() if k in df.columns})
+    return df
+
+
+def get_nse_stock_history_daily(symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """
+    Fetch daily OHLCV for an NSE stock using the official NSE bhavcopy MCP server.
+    Chains up to 8 calls (up to 2 years). Falls back silently to empty DataFrame.
+    """
+    frames = []
+    end = end_date
+    start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+
+    for _ in range(8):
+        try:
+            data = _nse_tool_call(_NSE_MCP_BHAVCOPY, "get_stock_history", {
+                "symbol": symbol.upper(),
+                "months": 3,
+                "endDate": end,
+            })
+        except Exception as e:
+            logger.warning("NSE MCP stock history error: %s", e)
+            break
+
+        rows = data.get("history", [])
+        if rows:
+            frames.append(pd.DataFrame(rows))
+
+        next_end = data.get("next_end_date")
+        if not next_end:
+            break
+        if datetime.strptime(next_end, "%Y-%m-%d") < start_dt:
+            break
+        end = next_end
+
+    if not frames:
+        return pd.DataFrame()
+
+    df = pd.concat(frames, ignore_index=True)
+    df = df.drop_duplicates(subset=["date"])
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.sort_values("date").reset_index(drop=True)
+    df = df[(df["date"] >= start_date) & (df["date"] <= end_date)]
+    return df
+
+
+def get_nse_live_quote(symbol: str) -> dict:
+    """Get real-time quote from NSE cmmkt MCP. Returns {} on error."""
+    try:
+        is_index = symbol.upper() in INDEXES
+        if is_index:
+            # Map internal name to NSE live index name
+            index_map = {
+                "NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK",
+                "FINNIFTY": "NIFTY FIN SERVICE", "SENSEX": "SENSEX",
+            }
+            nse_name = index_map.get(symbol.upper(), symbol.upper())
+            data = _nse_tool_call(_NSE_MCP_CMMKT, "cm_get_index_quote", {"indexName": nse_name})
+            ltp = data.get("last") or data.get("ltp") or data.get("lastPrice")
+        else:
+            data = _nse_tool_call(_NSE_MCP_CMMKT, "cm_get_stock_quote", {"symbol": symbol.upper()})
+            ltp = data.get("ltp") or data.get("lastPrice")
+
+        if not ltp:
+            return {}
+        prev = data.get("previousClose") or data.get("preClosePrice") or ltp
+        return {
+            "symbol": symbol,
+            "ltp": float(ltp),
+            "open": float(data.get("open", ltp) or ltp),
+            "high": float(data.get("high", ltp) or ltp),
+            "low":  float(data.get("low",  ltp) or ltp),
+            "prev_close": float(prev),
+            "change":     round(float(ltp) - float(prev), 2),
+            "change_pct": round((float(ltp) - float(prev)) / float(prev) * 100, 2) if prev else 0,
+        }
+    except Exception as e:
+        logger.debug("NSE live quote failed for %s: %s", symbol, e)
+        return {}
+
+
+# ---------------------------------------------------------------------------
+# NSE index name mapping for bhavcopy history calls
+# ---------------------------------------------------------------------------
+NSE_INDEX_NAMES = {
+    "NIFTY":      "Nifty 50",
+    "BANKNIFTY":  "Nifty Bank",
+    "FINNIFTY":   "Nifty Financial Services",
+    "SENSEX":     "SENSEX",
+    "MIDCPNIFTY": "NIFTY Midcap Select",
+}
 
 
 def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
