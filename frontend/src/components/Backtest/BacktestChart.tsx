@@ -70,16 +70,16 @@ export default function BacktestChart({ candles, trades }: Props) {
       if (t.time_exit && t.exit !== undefined) {
         const profit = (t.pnl ?? 0) >= 0
         const isBuy = t.type === 'BUY'
+        const reason = t.exit_reason === 'TRAIL_SL' ? 'SL' : t.exit_reason === 'EOD' ? 'EOD' : 'Exit'
         const pnlStr = t.pnl !== undefined
           ? ` ${t.pnl >= 0 ? '+' : ''}₹${t.pnl.toLocaleString('en-IN')}`
           : ''
-        const reasonStr = t.exit_reason === 'EOD' ? ' EOD' : ''
         markers.push({
           time: t.time_exit,
           position: isBuy ? 'aboveBar' : 'belowBar',
           color: profit ? '#26a69a' : '#ef5350',
           shape: isBuy ? 'arrowDown' : 'arrowUp',
-          text: `Exit ₹${t.exit.toLocaleString('en-IN')}${pnlStr}${reasonStr}`,
+          text: `${reason} ₹${t.exit.toLocaleString('en-IN')}${pnlStr}`,
           size: 1,
         })
       }

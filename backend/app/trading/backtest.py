@@ -263,27 +263,61 @@ def _groq_parse_strategy(description: str) -> dict:
 # ─── Simulation engine (shared) ─────────────────────────────────────────────
 
 def _row_ts(df: pd.DataFrame, idx: int) -> int:
-    """Return unix timestamp for row idx, handling daily and intraday df layouts."""
+    """Return unix timestamp for row idx, handling daily and intraday df layouts.
+    Naive timestamps that have a time component are assumed to be IST (Angel One data).
+    """
+    from datetime import timezone, timedelta
+    _IST = timezone(timedelta(hours=5, minutes=30))
     row = df.iloc[idx]
     for col in ("date", "datetime", "Datetime", "Date"):
         if col in df.columns:
             try:
-                return int(pd.Timestamp(row[col]).timestamp())
+                val = row[col]
+                ts = pd.Timestamp(val)
+                if ts.tzinfo is None and (ts.hour > 0 or ts.minute > 0):
+                    # Has a time component but no timezone → Angel One IST data on UTC server
+                    ts = ts.tz_localize(_IST)
+                return int(ts.timestamp())
             except Exception:
                 pass
     ix = df.index[idx]
     try:
-        return int(pd.Timestamp(ix).timestamp())
+        ts = pd.Timestamp(ix)
+        if ts.tzinfo is None and (ts.hour > 0 or ts.minute > 0):
+            ts = ts.tz_localize(_IST)
+        return int(ts.timestamp())
     except Exception:
         return 0
 
 
-def _build_candles(df: pd.DataFrame) -> list:
+_MCX_BACKTEST = {"GOLD", "SILVER", "CRUDEOIL", "NATURALGAS", "COPPER", "ZINC",
+                 "LEAD", "NICKEL", "ALUMINIUM", "CRUDEOILM", "SILVERM", "GOLDM"}
+
+
+def _is_intraday_df(df: pd.DataFrame) -> bool:
+    if len(df) < 2:
+        return False
+    t0, t1 = _row_ts(df, 0), _row_ts(df, 1)
+    return bool(t0 and t1 and (t1 - t0) < 86400)
+
+
+def _build_candles(df: pd.DataFrame, symbol: str = "") -> list:
+    from datetime import timezone, timedelta, datetime
+    _IST = timezone(timedelta(hours=5, minutes=30))
+    is_commodity = symbol.upper() in _MCX_BACKTEST
+    is_intraday  = _is_intraday_df(df)
+
     out = []
     for idx in range(len(df)):
         ts = _row_ts(df, idx)
         if not ts:
             continue
+        # Filter non-commodity intraday candles to trading hours (9:00 AM – 3:35 PM IST)
+        if is_intraday and not is_commodity:
+            dt_ist = datetime.fromtimestamp(ts, tz=_IST)
+            h, m = dt_ist.hour, dt_ist.minute
+            if not ((h == 9) or (10 <= h <= 14) or (h == 15 and m <= 35)):
+                continue
         row = df.iloc[idx]
         try:
             out.append({
@@ -300,6 +334,17 @@ def _build_candles(df: pd.DataFrame) -> list:
 def _simulate(df: pd.DataFrame, sig: pd.Series, strategy_label: str,
               symbol: str, start_date: str, end_date: str,
               initial_capital: float, qty: int) -> dict:
+    from datetime import timezone, timedelta, datetime as _dt
+    _IST = timezone(timedelta(hours=5, minutes=30))
+
+    is_intraday = _is_intraday_df(df)
+    # Pre-compute IST date per candle for EOD detection
+    candle_dates = []
+    if is_intraday:
+        for i in range(len(df)):
+            ts = _row_ts(df, i)
+            candle_dates.append(_dt.fromtimestamp(ts, tz=_IST).date() if ts else None)
+
     close = df["close"].squeeze()
     trades, pos, ep, capital = [], 0, 0.0, initial_capital
     equity = [{"date": str(df.iloc[0].get("date", df.index[0]) if "date" in df.columns else df.index[0]),
@@ -310,6 +355,24 @@ def _simulate(df: pd.DataFrame, sig: pd.Series, strategy_label: str,
         cp = float(close.iloc[idx])
         dt = str(df.iloc[idx].get("date", df.index[idx]) if "date" in df.columns else df.index[idx])
         ts = _row_ts(df, idx)
+
+        # ── EOD force-exit for intraday: close position at last candle of each day ──
+        if is_intraday:
+            is_last = (
+                idx == len(df) - 1 or
+                (candle_dates[idx] is not None and
+                 candle_dates[idx + 1] is not None and
+                 candle_dates[idx] != candle_dates[idx + 1])
+            )
+            if is_last:
+                if pos != 0:
+                    pnl = (cp - ep) * pos if pos > 0 else (ep - cp) * abs(pos)
+                    capital += pnl
+                    trades[-1].update({"exit": cp, "pnl": round(pnl, 2),
+                                       "date_exit": dt, "time_exit": ts, "exit_reason": "EOD"})
+                    pos = 0
+                    equity.append({"date": dt, "equity": round(capital, 2)})
+                continue  # no new entries on last candle of day
 
         if s == 1 and pos == 0:
             pos, ep = qty, cp
@@ -362,7 +425,7 @@ def _simulate(df: pd.DataFrame, sig: pd.Series, strategy_label: str,
         "sharpe_ratio":    round(sharpe, 2),
         "equity_curve":    equity,
         "trades":          done[:50],
-        "candles":         _build_candles(df)[-3000:],
+        "candles":         _build_candles(df, symbol)[-3000:],
     }
 
 
@@ -503,7 +566,7 @@ def _run_orb(symbol: str, start_date: str, end_date: str,
         "sharpe_ratio":    round(sharpe, 2),
         "equity_curve":    equity,
         "trades":          done[:50],
-        "candles":         _build_candles(df)[-3000:],
+        "candles":         _build_candles(df, symbol)[-3000:],
     }
 
 def run_backtest(symbol, strategy, start_date, end_date,
