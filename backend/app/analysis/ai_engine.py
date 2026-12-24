@@ -12,39 +12,39 @@ logger = logging.getLogger(__name__)
 # Read key: prefer pydantic-settings, fall back to os.environ directly
 _GROQ_KEY: str = settings.groq_api_key or os.environ.get("GROQ_API_KEY", "") or ""
 
-# Log key status at import time — visible in Render startup logs
+# Log key status at import time - visible in Render startup logs
 if _GROQ_KEY:
     logger.info("GROQ_API_KEY loaded (starts: %s...)", _GROQ_KEY[:8])
 else:
-    logger.warning("GROQ_API_KEY is NOT set — AI analysis will use rule-based fallback")
+    logger.warning("GROQ_API_KEY is NOT set - AI analysis will use rule-based fallback")
 
 # Primary model: accurate. Fallback: fast, higher rate-limit headroom.
 _MODEL_PRIMARY  = os.getenv("GROQ_MODEL",          "llama-3.3-70b-versatile")
 _MODEL_FALLBACK = os.getenv("GROQ_MODEL_FALLBACK",  "llama-3.1-8b-instant")
 
 _CACHE: dict = {}
-_CACHE_TTL = 600          # 10 min — reduce unnecessary API calls
+_CACHE_TTL = 600          # 10 min - reduce unnecessary API calls
 
-# Per-model block timers — a 429 on one model still lets the other try
+# Per-model block timers - a 429 on one model still lets the other try
 _model_blocked: dict[str, float] = {}
 
 SYSTEM_PROMPT = """You are an elite Indian options trader and market analyst specialising in NSE/BSE markets.
 For every analysis you simultaneously apply SEVEN lenses and synthesise them into ONE recommendation:
-1. EDGE       — identify any price inefficiency or asymmetric risk/reward
-2. REGIME     — classify market as Trending / Ranging / High-Volatility / Low-Volatility
-3. SESSION    — note NSE session context (Morning 9:15-11:30 breakouts | Afternoon 11:30-13:30 range | Close 13:30-15:30 institutional)
-4. TRAPS      — flag false-breakout risk, liquidity sweep or divergence trap that could invalidate the setup
-5. ENTRY      — choose best entry method: Pullback-to-EMA, Breakout-Retest, or Confirmation-candle
-6. CORRELATION— note whether this move is in sync or diverging from NIFTY 50 / sector trend
-7. SIGNAL     — synthesise all six lenses into one high-probability CE or PE trade
+1. EDGE       - identify any price inefficiency or asymmetric risk/reward
+2. REGIME     - classify market as Trending / Ranging / High-Volatility / Low-Volatility
+3. SESSION    - note NSE session context (Morning 9:15-11:30 breakouts | Afternoon 11:30-13:30 range | Close 13:30-15:30 institutional)
+4. TRAPS      - flag false-breakout risk, liquidity sweep or divergence trap that could invalidate the setup
+5. ENTRY      - choose best entry method: Pullback-to-EMA, Breakout-Retest, or Confirmation-candle
+6. CORRELATION- note whether this move is in sync or diverging from NIFTY 50 / sector trend
+7. SIGNAL     - synthesise all six lenses into one high-probability CE or PE trade
 
-CRITICAL RULE — Higher-Timeframe Alignment:
+CRITICAL RULE - Higher-Timeframe Alignment:
 When Higher-Timeframe Trend data is provided, your CE/PE direction MUST align with it
 UNLESS RSI shows clear overbought (>70) or oversold (<30) AND at least 2 chart patterns
 confirm a reversal. A short-term pullback on a lower timeframe is NOT enough reason to
 go counter-trend. Favour the higher-timeframe direction in all borderline cases.
 
-Always respond with ONLY a valid JSON object — no markdown, no explanation, no extra text before or after the JSON.
+Always respond with ONLY a valid JSON object - no markdown, no explanation, no extra text before or after the JSON.
 
 PROMPT_TEMPLATE = """Analyse this Indian market data applying all 7 lenses (edge, regime, session, traps, entry, correlation, signal):
 
@@ -60,7 +60,7 @@ Technical Indicators ({interval}):
 Detected Chart Patterns (all timeframes):
 {patterns}
 
-Last 10 candles — {interval} (open|high|low|close):
+Last 10 candles - {interval} (open|high|low|close):
 {candles}
 
 Respond ONLY with this JSON:
@@ -72,7 +72,7 @@ Respond ONLY with this JSON:
   "confidence": <0-100>,
   "risk_reward": <number>,
   "trend": "BULLISH" or "BEARISH" or "NEUTRAL",
-  "reasoning": "<1-2 sentence plain-English verdict that synthesises the 7 lenses into a final actionable conclusion — do NOT repeat individual lens findings, just state what to do and why in simple terms>",
+  "reasoning": "<1-2 sentence plain-English verdict that synthesises the 7 lenses into a final actionable conclusion - do NOT repeat individual lens findings, just state what to do and why in simple terms>",
   "key_levels": {{"support": <number>, "resistance": <number>}},
   "lenses": {{
     "edge": "<one-line: price inefficiency or asymmetric R:R found>",
@@ -105,7 +105,7 @@ def _parse_json_loose(raw):
 
 
 def _validate(r):
-    """Validate and auto-fix Groq response — fix bad price ordering instead of rejecting."""
+    """Validate and auto-fix Groq response - fix bad price ordering instead of rejecting."""
     try:
         if not isinstance(r, dict) or r.get("direction") not in ("CE", "PE"):
             return None
@@ -192,7 +192,7 @@ def analyze_with_groq(
     mode: str = "standard",
 ) -> dict:
     if not _GROQ_KEY:
-        logger.warning("GROQ_API_KEY not set — using rule-based fallback")
+        logger.warning("GROQ_API_KEY not set - using rule-based fallback")
         return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
     key = _cache_key(symbol, interval, candles)
@@ -224,11 +224,11 @@ def analyze_with_groq(
         logger.error("Groq client init failed: %s", e)
         return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
-    # Try primary model, then fallback — each has its own block timer
+    # Try primary model, then fallback - each has its own block timer
     for model in [_MODEL_PRIMARY, _MODEL_FALLBACK]:
         blocked = _model_blocked.get(model, 0)
         if time.time() < blocked:
-            logger.info("Model %s blocked for %.0fs more — skipping", model, blocked - time.time())
+            logger.info("Model %s blocked for %.0fs more - skipping", model, blocked - time.time())
             continue
         try:
             resp   = _call_model(client, model, SYSTEM_PROMPT, prompt)
@@ -253,15 +253,15 @@ def analyze_with_groq(
             err_type = type(e).__name__
             if status == 429:
                 _model_blocked[model] = time.time() + 60
-                logger.warning("Model %s rate-limited (429) — blocked 60s", model)
+                logger.warning("Model %s rate-limited (429) - blocked 60s", model)
             elif status in (401, 403):
                 _model_blocked[model] = time.time() + 300
-                logger.error("Model %s auth error (%s) — check GROQ_API_KEY", model, status)
+                logger.error("Model %s auth error (%s) - check GROQ_API_KEY", model, status)
             else:
                 _model_blocked[model] = time.time() + 10
                 logger.warning("Model %s failed type=%s status=%s: %s", model, err_type, status, e)
 
-    logger.warning("All Groq models unavailable — using rule-based fallback")
+    logger.warning("All Groq models unavailable - using rule-based fallback")
     return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
 
