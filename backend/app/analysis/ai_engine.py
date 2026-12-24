@@ -9,10 +9,12 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
+# Read key: prefer pydantic-settings, fall back to os.environ directly
+_GROQ_KEY: str = settings.groq_api_key or os.environ.get("GROQ_API_KEY", "") or ""
+
 # Log key status at import time — visible in Render startup logs
-_key = settings.groq_api_key or ""
-if _key:
-    logger.info("GROQ_API_KEY loaded (starts: %s...)", _key[:8])
+if _GROQ_KEY:
+    logger.info("GROQ_API_KEY loaded (starts: %s...)", _GROQ_KEY[:8])
 else:
     logger.warning("GROQ_API_KEY is NOT set — AI analysis will use rule-based fallback")
 
@@ -188,7 +190,7 @@ def analyze_with_groq(
     trend_context: Optional[dict] = None,
     mode: str = "standard",
 ) -> dict:
-    if not settings.groq_api_key:
+    if not _GROQ_KEY:
         logger.warning("GROQ_API_KEY not set — using rule-based fallback")
         return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
@@ -216,7 +218,7 @@ def analyze_with_groq(
 
     try:
         from groq import Groq
-        client = Groq(api_key=settings.groq_api_key)
+        client = Groq(api_key=_GROQ_KEY)
     except Exception as e:
         logger.error("Groq client init failed: %s", e)
         return _rule_based(symbol, current_price, indicators, patterns, trend_context)
@@ -266,7 +268,9 @@ def groq_status() -> dict:
     """Return current Groq configuration and block state for the health endpoint."""
     now = time.time()
     return {
-        "api_key_configured": bool(settings.groq_api_key),
+        "api_key_configured": bool(_GROQ_KEY),
+        "api_key_source": "settings" if settings.groq_api_key else ("os.environ" if os.environ.get("GROQ_API_KEY") else "MISSING"),
+        "api_key_hint": (_GROQ_KEY[:8] + "...") if _GROQ_KEY else None,
         "primary_model":  _MODEL_PRIMARY,
         "fallback_model": _MODEL_FALLBACK,
         "models": {
