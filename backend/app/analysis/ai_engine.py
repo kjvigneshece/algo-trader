@@ -44,7 +44,7 @@ UNLESS RSI shows clear overbought (>70) or oversold (<30) AND at least 2 chart p
 confirm a reversal. A short-term pullback on a lower timeframe is NOT enough reason to
 go counter-trend. Favour the higher-timeframe direction in all borderline cases.
 
-Always respond with ONLY a valid JSON object - no markdown, no explanation, no extra text before or after the JSON.
+Always respond with ONLY a valid JSON object - no markdown, no explanation, no extra text before or after the JSON."""
 
 PROMPT_TEMPLATE = """Analyse this Indian market data applying all 7 lenses (edge, regime, session, traps, entry, correlation, signal):
 
