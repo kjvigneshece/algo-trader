@@ -120,7 +120,7 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 overflow-hidden min-h-0">
 
         {tab === 'ai' && (
           <div className="h-full overflow-y-auto">
@@ -147,38 +147,40 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
                       : '0.00'
                     return (
                       <div key={order.id} className="bg-gray-800 rounded-lg p-2.5 text-xs">
-                        <div className="flex items-center justify-between mb-1.5">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-white text-sm">{order.symbol}</span>
-                            <span className={`px-1.5 py-0.5 rounded font-semibold ${order.side === 'BUY' ? 'bg-green-900/60 text-green-300' : 'bg-red-900/60 text-red-300'}`}>
+                        {/* Row 1: symbol + side + PnL */}
+                        <div className="flex items-center justify-between mb-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-white text-sm truncate">{order.symbol}</span>
+                            <span className={`shrink-0 px-1.5 py-0.5 rounded font-semibold ${order.side === 'BUY' ? 'bg-green-900/60 text-green-300' : 'bg-red-900/60 text-red-300'}`}>
                               {order.side === 'BUY' ? 'Long' : 'Short'}
                             </span>
-                            <span className="text-gray-500">{order.instrument_type}</span>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <div className="text-right">
-                              <div className={`font-bold text-sm ${pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                                {pnl >= 0 ? '+' : ''}₹{pnl.toFixed(2)}
-                              </div>
-                              <div className={`text-xs ${parseFloat(roe) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                                {parseFloat(roe) >= 0 ? '+' : ''}{roe}%
-                              </div>
+                          <div className="text-right shrink-0">
+                            <div className={`font-bold text-sm ${pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                              {pnl >= 0 ? '+' : ''}₹{pnl.toFixed(2)}
                             </div>
-                            <button onClick={() => closeOrder(order.id, ltp)}
-                              className="px-2 py-1 bg-blue-700 hover:bg-blue-600 rounded text-xs font-medium">
-                              Close
-                            </button>
-                            <button onClick={() => cancelOrder(order.id)}
-                              className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs text-red-400">
-                              Cancel
-                            </button>
+                            <div className={`text-xs ${parseFloat(roe) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                              {parseFloat(roe) >= 0 ? '+' : ''}{roe}%
+                            </div>
                           </div>
                         </div>
-                        <div className="grid grid-cols-4 gap-x-3 text-gray-400">
-                          <span>Qty: <span className="text-white">{order.quantity}</span></span>
+                        {/* Row 2: data */}
+                        <div className="grid grid-cols-2 gap-x-2 text-gray-400 mb-1.5">
                           <span>Entry: <span className="text-white">₹{order.entry_price.toLocaleString('en-IN')}</span></span>
                           <span>LTP: <span className="text-white">₹{ltp.toLocaleString('en-IN')}</span></span>
+                          <span>Qty: <span className="text-white">{order.quantity}</span></span>
                           <span>TGT: <span className="text-green-400">{order.target_price ? `₹${order.target_price}` : '—'}</span></span>
+                        </div>
+                        {/* Row 3: buttons */}
+                        <div className="flex gap-1.5">
+                          <button onClick={() => closeOrder(order.id, ltp)}
+                            className="flex-1 py-1 bg-blue-700 hover:bg-blue-600 rounded text-xs font-medium">
+                            Close @ ₹{ltp.toLocaleString('en-IN')}
+                          </button>
+                          <button onClick={() => cancelOrder(order.id)}
+                            className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs text-red-400">
+                            Cancel
+                          </button>
                         </div>
                       </div>
                     )

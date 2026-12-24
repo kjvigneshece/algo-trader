@@ -200,7 +200,7 @@ export default function Dashboard() {
         <div className="flex-1 min-w-0 overflow-hidden">
           {chart}
         </div>
-        <div className="w-80 flex-shrink-0 overflow-hidden rounded-xl">
+        <div className="w-80 flex-shrink-0 h-full overflow-hidden rounded-xl">
           <PositionsPanel
             onTrade={handleAITrade}
             showTradeForm={showTradeForm}
