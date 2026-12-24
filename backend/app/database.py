@@ -15,7 +15,7 @@ async def get_db():
 
 async def init_db():
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(Base.metadata.create_all)  # creates app_settings if missing
         try:
             await conn.execute(text("ALTER TABLE paper_orders ADD COLUMN order_type VARCHAR DEFAULT 'MARKET'"))
         except Exception:

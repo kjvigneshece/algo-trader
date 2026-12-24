@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import asyncio, logging
 from app.database import init_db
-from app.routes import market, analysis, trading, backtest, algo
+from app.routes import market, analysis, trading, backtest, algo, settings
 from app.broker.data_feed import get_quote_async
 
 logging.basicConfig(level=logging.INFO)
@@ -21,6 +21,7 @@ app.include_router(analysis.router)
 app.include_router(trading.router)
 app.include_router(backtest.router)
 app.include_router(algo.router)
+app.include_router(settings.router)
 
 class WsManager:
     def __init__(self): self.conns: dict = {}

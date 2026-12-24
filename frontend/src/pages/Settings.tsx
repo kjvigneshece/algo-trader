@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Server, Zap, KeyRound, Settings2, Check, Wifi, WifiOff, Eye, EyeOff, AlertCircle } from 'lucide-react'
-import { get, set } from '../lib/settings'
+import { get, loadFromServer, saveToServer } from '../lib/settings'
 import { getApi, setCustomApi } from '../lib/api'
 
 function Field({
@@ -92,6 +92,7 @@ export default function SettingsPage() {
   const [defSaved, setDefSaved] = useState(false)
 
   useEffect(() => {
+    // Load from localStorage immediately (fast), then sync from server
     setBackendUrl(get('BACKEND_URL'))
     setAngelApiKey(get('ANGEL_API_KEY'))
     setAngelClientId(get('ANGEL_CLIENT_ID'))
@@ -103,6 +104,20 @@ export default function SettingsPage() {
     setDefQty(get('DEFAULT_QTY') || '1')
     setDefInterval(get('DEFAULT_INTERVAL') || '5m')
     fetchAngelStatus()
+
+    // Then pull from server (overwrites stale cache with latest)
+    loadFromServer().then(() => {
+      setBackendUrl(get('BACKEND_URL'))
+      setAngelApiKey(get('ANGEL_API_KEY'))
+      setAngelClientId(get('ANGEL_CLIENT_ID'))
+      setAngelPassword(get('ANGEL_PASSWORD'))
+      setAngelTotpSecret(get('ANGEL_TOTP_SECRET'))
+      setZerodhaKey(get('ZERODHA_API_KEY'))
+      setZerodhaSecret(get('ZERODHA_API_SECRET'))
+      setDefSymbol(get('DEFAULT_SYMBOL') || 'NIFTY')
+      setDefQty(get('DEFAULT_QTY') || '1')
+      setDefInterval(get('DEFAULT_INTERVAL') || '5m')
+    })
   }, [])
 
   async function fetchAngelStatus() {
@@ -128,16 +143,18 @@ export default function SettingsPage() {
 
   function saveBackend() {
     setCustomApi(backendUrl)
-    set('BACKEND_URL', backendUrl)
+    saveToServer({ BACKEND_URL: backendUrl })
     setBackendSaved(true)
     setTimeout(() => setBackendSaved(false), 2000)
   }
 
-  function saveAngel() {
-    set('ANGEL_API_KEY', angelApiKey)
-    set('ANGEL_CLIENT_ID', angelClientId)
-    set('ANGEL_PASSWORD', angelPassword)
-    set('ANGEL_TOTP_SECRET', angelTotpSecret)
+  async function saveAngel() {
+    await saveToServer({
+      ANGEL_API_KEY: angelApiKey,
+      ANGEL_CLIENT_ID: angelClientId,
+      ANGEL_PASSWORD: angelPassword,
+      ANGEL_TOTP_SECRET: angelTotpSecret,
+    })
     setAngelSaved(true)
     setTimeout(() => setAngelSaved(false), 2000)
   }
@@ -147,7 +164,7 @@ export default function SettingsPage() {
       setAngelError('Fill all fields before connecting.')
       return
     }
-    saveAngel()
+    await saveAngel()
     setAngelConnecting(true)
     setAngelError('')
     try {
@@ -182,16 +199,13 @@ export default function SettingsPage() {
   }
 
   function saveZerodha() {
-    set('ZERODHA_API_KEY', zerodhaKey)
-    set('ZERODHA_API_SECRET', zerodhaSecret)
+    saveToServer({ ZERODHA_API_KEY: zerodhaKey, ZERODHA_API_SECRET: zerodhaSecret })
     setZerodhaSaved(true)
     setTimeout(() => setZerodhaSaved(false), 2000)
   }
 
   function saveDefaults() {
-    set('DEFAULT_SYMBOL', defSymbol)
-    set('DEFAULT_QTY', defQty)
-    set('DEFAULT_INTERVAL', defInterval)
+    saveToServer({ DEFAULT_SYMBOL: defSymbol, DEFAULT_QTY: defQty, DEFAULT_INTERVAL: defInterval })
     setDefSaved(true)
     setTimeout(() => setDefSaved(false), 2000)
   }
@@ -201,7 +215,7 @@ export default function SettingsPage() {
       <div className="flex items-center gap-2 pb-1">
         <Settings2 className="w-5 h-5 text-gray-400" />
         <h1 className="text-base font-bold text-white">Configuration</h1>
-        <span className="text-xs text-gray-500 ml-1">Settings saved locally in your browser</span>
+        <span className="text-xs text-gray-500 ml-1">Saved to server — available on any device</span>
       </div>
 
       {/* ── Backend Server ─────────────────────────────────── */}

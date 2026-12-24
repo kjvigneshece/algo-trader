@@ -2,7 +2,7 @@
 import { Link } from 'react-router-dom'
 import { Play, Square, Wifi, WifiOff, ExternalLink, Bot, AlertCircle, Settings } from 'lucide-react'
 import type { AlgoConfig, AlgoStatus } from '../../types'
-import { getAngelOneCreds, hasAngelOneCreds, get as getSetting } from '../../lib/settings'
+import { getAngelOneCreds, hasAngelOneCreds, get as getSetting, loadFromServer } from '../../lib/settings'
 import { getApi } from '../../lib/api'
 
 const API = getApi
@@ -61,19 +61,23 @@ export default function AlgoPanel() {
   }
 
   useEffect(() => {
-    // Load defaults from Settings page
-    const sym = getSetting('DEFAULT_SYMBOL')
-    if (sym) setSymbol(sym)
-    const qty = getSetting('DEFAULT_QTY')
-    if (qty && +qty > 0) setQuantity(+qty)
-    const interval = getSetting('DEFAULT_INTERVAL')
-    if (interval) setTimeframe(interval)
-    const conf = getSetting('DEFAULT_CONFIDENCE')
-    if (conf && +conf > 0) setMinConfidence(+conf)
-
+    // Load defaults from cache first, then sync from server
+    const applyDefaults = () => {
+      const sym = getSetting('DEFAULT_SYMBOL')
+      if (sym) setSymbol(sym)
+      const qty = getSetting('DEFAULT_QTY')
+      if (qty && +qty > 0) setQuantity(+qty)
+      const interval = getSetting('DEFAULT_INTERVAL')
+      if (interval) setTimeframe(interval)
+      const conf = getSetting('DEFAULT_CONFIDENCE')
+      if (conf && +conf > 0) setMinConfidence(+conf)
+    }
+    applyDefaults()
     fetchStatus()
     fetchAngelStatus()
     fetchZerodhaStatus()
+
+    loadFromServer().then(applyDefaults)
 
     const onSettingsChange = () => fetchAngelStatus()
     window.addEventListener('settings-changed', onSettingsChange)

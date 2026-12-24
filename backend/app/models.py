@@ -13,6 +13,11 @@ class OrderStatus(str, enum.Enum):
     COMPLETE = "COMPLETE"
     CANCELLED = "CANCELLED"
 
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+    key   = Column(String, primary_key=True, index=True)
+    value = Column(Text, nullable=False, default='')
+
 class PaperOrder(Base):
     __tablename__ = "paper_orders"
     id = Column(Integer, primary_key=True, index=True)

@@ -1,5 +1,8 @@
-// Persists all user configuration in localStorage.
-// Keys are stable — changing them would lose saved data.
+// Persists all user configuration.
+// Source of truth: backend /api/settings (available on any device).
+// localStorage used as a fast cache so values are available immediately on load.
+
+import { getApi } from './api'
 
 const K = {
   BACKEND_URL:        'cfg_backend_url',
@@ -13,19 +16,66 @@ const K = {
   DEFAULT_QTY:        'cfg_default_qty',
   DEFAULT_INTERVAL:   'cfg_default_interval',
   DEFAULT_CONFIDENCE: 'cfg_default_confidence',
+  GROQ_API_KEY:       'cfg_groq_api_key',
 } as const
 
 export type SettingKey = keyof typeof K
+
+// --- localStorage cache (fast, works offline) ---
 
 export function get(key: SettingKey): string {
   return localStorage.getItem(K[key]) ?? ''
 }
 
-export function set(key: SettingKey, value: string) {
+function setLocal(key: SettingKey, value: string) {
   if (value.trim()) localStorage.setItem(K[key], value.trim())
   else localStorage.removeItem(K[key])
+}
+
+// --- Backend sync ---
+
+export async function loadFromServer(): Promise<void> {
+  try {
+    const r = await fetch(`${getApi()}/api/settings`)
+    if (!r.ok) return
+    const data: Record<string, string> = await r.json()
+    for (const [rawKey, value] of Object.entries(data)) {
+      if (value) localStorage.setItem(rawKey, value)
+    }
+    window.dispatchEvent(new CustomEvent('settings-loaded'))
+  } catch { /* backend unreachable, use cache */ }
+}
+
+export async function saveToServer(updates: Partial<Record<SettingKey, string>>): Promise<void> {
+  const payload: Record<string, string> = {}
+  for (const [k, v] of Object.entries(updates) as [SettingKey, string][]) {
+    setLocal(k, v)
+    payload[K[k]] = v ?? ''
+  }
+  window.dispatchEvent(new CustomEvent('settings-changed'))
+  try {
+    const r = await fetch(`${getApi()}/api/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings: payload }),
+    })
+    if (r.ok) {
+      const data: Record<string, string> = await r.json()
+      for (const [rawKey, value] of Object.entries(data)) {
+        if (value) localStorage.setItem(rawKey, value)
+        else localStorage.removeItem(rawKey)
+      }
+    }
+  } catch { /* saved locally, will sync next time backend is reachable */ }
+}
+
+// legacy single-key set kept for compatibility
+export function set(key: SettingKey, value: string) {
+  setLocal(key, value)
   window.dispatchEvent(new CustomEvent('settings-changed', { detail: { key } }))
 }
+
+// --- Convenience helpers ---
 
 export function getAngelOneCreds() {
   return {
