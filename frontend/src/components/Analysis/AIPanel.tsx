@@ -77,6 +77,30 @@ export default function AIPanel({ onTrade }: Props) {
         <AlertCircle className="w-3 h-3 inline mr-1 text-yellow-500" />{s.reasoning}
       </div>
 
+      {s.lenses && (
+        <div>
+          <div className="text-xs text-gray-500 mb-2 uppercase tracking-wide">7-Lens Analysis</div>
+          <div className="space-y-1.5">
+            {([
+              { key: 'edge',        label: 'Edge',        color: 'text-yellow-400' },
+              { key: 'regime',      label: 'Regime',      color: 'text-blue-400' },
+              { key: 'session',     label: 'Session',     color: 'text-purple-400' },
+              { key: 'traps',       label: 'Traps',       color: 'text-red-400' },
+              { key: 'entry',       label: 'Entry',       color: 'text-green-400' },
+              { key: 'correlation', label: 'Correlation', color: 'text-cyan-400' },
+              { key: 'signal',      label: 'Signal',      color: 'text-white font-semibold' },
+            ] as { key: keyof typeof s.lenses; label: string; color: string }[]).map(({ key, label, color }) =>
+              s.lenses![key] ? (
+                <div key={key} className="bg-gray-800 rounded px-2.5 py-1.5 flex gap-2 text-xs">
+                  <span className={`shrink-0 w-20 ${color}`}>{label}</span>
+                  <span className="text-gray-300 leading-snug">{s.lenses![key]}</span>
+                </div>
+              ) : null
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-2 text-xs">
         {indicators?.rsi !== null && (
           <div className="bg-gray-800 rounded p-2 flex justify-between">

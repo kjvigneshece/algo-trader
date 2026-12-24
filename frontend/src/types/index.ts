@@ -20,11 +20,15 @@ export interface Indicators {
   ema50_series: Array<{ time: number; ema50: number }>
   vwap_series: Array<{ time: number; vwap: number }>
 }
+export interface Lenses {
+  edge?: string; regime?: string; session?: string; traps?: string
+  entry?: string; correlation?: string; signal?: string
+}
 export interface Suggestion {
   direction: 'CE' | 'PE'; entry: number; target: number; stop_loss: number
   confidence: number; risk_reward: number; trend: 'BULLISH' | 'BEARISH' | 'NEUTRAL'
   reasoning: string; key_levels: { support: number; resistance: number }
-  source: 'groq' | 'rule_based'
+  source: 'groq' | 'rule_based'; lenses?: Lenses
 }
 export interface AnalysisResult {
   symbol: string; current_price: number; interval: string

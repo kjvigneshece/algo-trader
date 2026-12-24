@@ -54,7 +54,16 @@ Respond ONLY with this JSON:
   "risk_reward": <number>,
   "trend": "BULLISH" or "BEARISH" or "NEUTRAL",
   "reasoning": "<4-5 sentences: (1) regime + detected patterns, (2) session context + NIFTY alignment, (3) edge/inefficiency found, (4) entry method chosen, (5) main trap/risk to watch>",
-  "key_levels": {{"support": <number>, "resistance": <number>}}
+  "key_levels": {{"support": <number>, "resistance": <number>}},
+  "lenses": {{
+    "edge": "<one-line: price inefficiency or asymmetric R:R found>",
+    "regime": "<one-line: Trending/Ranging/High-Vol/Low-Vol classification>",
+    "session": "<one-line: Morning breakout / Afternoon range / Close institutional context>",
+    "traps": "<one-line: false-breakout risk or liquidity sweep to watch>",
+    "entry": "<one-line: Pullback-to-EMA / Breakout-Retest / Confirmation-candle chosen>",
+    "correlation": "<one-line: in sync or diverging from NIFTY 50 / sector trend>",
+    "signal": "<one-line: final synthesised high-probability verdict>"
+  }}
 }}"""
 
 
@@ -94,6 +103,10 @@ def _validate(r):
         kl = r.get("key_levels") or {}
         r["key_levels"] = {"support": float(kl["support"]), "resistance": float(kl["resistance"])}
         r["reasoning"] = str(r.get("reasoning", ""))[:1000]
+        lenses = r.get("lenses")
+        if isinstance(lenses, dict):
+            r["lenses"] = {k: str(v)[:200] for k, v in lenses.items()
+                           if k in ("edge", "regime", "session", "traps", "entry", "correlation", "signal")}
         return r
     except (KeyError, TypeError, ValueError):
         return None
@@ -175,7 +188,7 @@ def analyze_with_groq(
                 {"role": "user",   "content": prompt},
             ],
             temperature=0.15,
-            max_tokens=1024,
+            max_tokens=1500,
             response_format={"type": "json_object"},
         )
         choice = resp.choices[0]
