@@ -660,42 +660,29 @@ def _yf_to_nse_sym(yf_symbol: str) -> Optional[str]:
 def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
                               interval: str = "15m") -> pd.DataFrame:
     """
-    Download intraday OHLCV. Strategy:
-      • Today's session  → NSE India website live chart (primary)
-      • Historical data  → Yahoo Finance 59-day chunks (NSE India has no historical intraday API)
-    For non-NSE symbols (commodities, foreign indices) NSE is skipped automatically.
+    Download historical intraday OHLCV via Yahoo Finance in 59-day chunks.
+    NSE India does not provide historical intraday data via any free public API,
+    so Yahoo Finance is the only source here. Use get_nse_intraday_today() for
+    the live algo engine when you need the current session's candles.
     """
-    start    = datetime.strptime(start_date, "%Y-%m-%d")
-    end      = datetime.strptime(end_date,   "%Y-%m-%d")
-    today_dt = datetime.now().date()
-    frames: list = []
+    start = datetime.strptime(start_date, "%Y-%m-%d")
+    end   = datetime.strptime(end_date,   "%Y-%m-%d")
+    # Cap at yesterday — today's intraday is incomplete and handled separately
+    yesterday = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    end = min(end, yesterday)
+    if end <= start:
+        return pd.DataFrame()
 
-    # Derive the NSE symbol so we can call the NSE web API
-    nse_sym = _yf_to_nse_sym(yf_symbol)
-
-    # ── Primary: NSE India live chart for today ──────────────────────────────
-    if end.date() >= today_dt and nse_sym and nse_sym not in COMMODITIES:
-        nse_today = get_nse_intraday_today(nse_sym, interval)
-        if not nse_today.empty:
-            frames.append(nse_today)
-
-    # ── Fallback / historical: Yahoo Finance in 59-day chunks ────────────────
     chunk_days = 59
+    frames: list = []
     cursor = start
     while cursor < end:
         chunk_end = min(cursor + timedelta(days=chunk_days), end)
-        # If today's NSE data already loaded, don't duplicate today from Yahoo
-        yf_end = chunk_end
-        if chunk_end.date() >= today_dt and frames:
-            yf_end = datetime.combine(today_dt, datetime.min.time())
-        if cursor >= yf_end:
-            cursor = chunk_end
-            continue
         try:
             df = yf.download(
                 yf_symbol,
                 start=cursor.strftime("%Y-%m-%d"),
-                end=yf_end.strftime("%Y-%m-%d"),
+                end=chunk_end.strftime("%Y-%m-%d"),
                 interval=interval,
                 progress=False,
                 auto_adjust=True,
@@ -703,7 +690,7 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
             if not df.empty:
                 frames.append(df)
         except Exception as e:
-            logger.warning("Yahoo chunk failed %s→%s: %s", cursor.date(), yf_end.date(), e)
+            logger.warning("Yahoo chunk failed %s→%s: %s", cursor.date(), chunk_end.date(), e)
         cursor = chunk_end
 
     if not frames:
