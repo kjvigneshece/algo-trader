@@ -12,6 +12,7 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 STRATEGIES = {
+    "orb_15min":    "15-Min Opening Range Breakout",
     "rsi_oversold":   "RSI Oversold/Overbought",
     "macd_crossover": "MACD Crossover",
     "ema_crossover":  "EMA 20/50 Crossover",
@@ -201,7 +202,7 @@ def _groq_parse_strategy(description: str) -> dict:
         )
     from groq import Groq
     client = Groq(api_key=settings.groq_api_key)
-    model  = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    model  = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     resp   = client.chat.completions.create(
         model=model,
         messages=[
@@ -288,10 +289,152 @@ def _simulate(df: pd.DataFrame, sig: pd.Series, strategy_label: str,
     }
 
 
+# ─── Opening Range Breakout ──────────────────────────────────────────────────
+
+def _run_orb(symbol: str, start_date: str, end_date: str,
+             initial_capital: float = 100000.0, qty: int = 1) -> dict:
+    """
+    15-min Opening Range Breakout strategy:
+    - Opening range = first 15-min candle (9:15-9:30)
+    - BUY trigger  = OR High + 10;  entry SL = entry - 20
+    - SELL trigger = OR Low  - 10;  entry SL = entry + 20
+    - Trailing SL activates at +40 profit, then trails 10 pts per 10 pts of gain
+    - Exit only when trailing SL is hit or end-of-day; no fixed target
+    - One trade per day, no position averaging
+    """
+    yf_sym = get_yf_symbol(symbol)
+    df = yf.download(yf_sym, start=start_date, end=end_date,
+                     interval="15m", progress=False, auto_adjust=True)
+    if df.empty or len(df) < 10:
+        return {"error": f"Insufficient 15-min data for {symbol}. Use a date range of at least 3 months."}
+
+    df.columns = [c[0].lower() if isinstance(c, tuple) else c.lower() for c in df.columns]
+    df = df.reset_index()
+
+    dt_col = "datetime" if "datetime" in df.columns else df.columns[0]
+    df[dt_col] = pd.to_datetime(df[dt_col])
+    df["_date"] = df[dt_col].dt.date
+
+    trades: list = []
+    capital = initial_capital
+    equity = [{"date": str(df["_date"].iloc[0]), "equity": initial_capital}]
+
+    for day, grp in df.groupby("_date"):
+        grp = grp.reset_index(drop=True)
+        if len(grp) < 2:
+            continue
+
+        or_high = float(grp["high"].iloc[0])
+        or_low  = float(grp["low"].iloc[0])
+        buy_trigger  = or_high + 10
+        sell_trigger = or_low  - 10
+
+        in_trade: str | None = None
+        entry_price = sl = 0.0
+
+        for i in range(1, len(grp)):
+            bar   = grp.iloc[i]
+            hi    = float(bar["high"])
+            lo    = float(bar["low"])
+            close = float(bar["close"])
+            dt_s  = str(day)
+
+            if in_trade is None:
+                if hi >= buy_trigger:
+                    in_trade    = "BUY"
+                    entry_price = buy_trigger
+                    sl          = entry_price - 20
+                    trades.append({"type": "BUY", "price": entry_price, "date": dt_s})
+                elif lo <= sell_trigger:
+                    in_trade    = "SELL"
+                    entry_price = sell_trigger
+                    sl          = entry_price + 20
+                    trades.append({"type": "SELL", "price": entry_price, "date": dt_s})
+
+            elif in_trade == "BUY":
+                profit = close - entry_price
+                if profit >= 40:
+                    steps  = int((profit - 40) / 10)
+                    new_sl = entry_price + steps * 10
+                    sl     = max(sl, new_sl)          # never move SL backwards
+                if lo <= sl:
+                    pnl     = (sl - entry_price) * qty
+                    capital += pnl
+                    trades[-1].update({"exit": sl, "pnl": round(pnl, 2),
+                                       "date_exit": dt_s, "exit_reason": "TRAIL_SL"})
+                    in_trade = None
+                    equity.append({"date": dt_s, "equity": round(capital, 2)})
+
+            elif in_trade == "SELL":
+                profit = entry_price - close
+                if profit >= 40:
+                    steps  = int((profit - 40) / 10)
+                    new_sl = entry_price - steps * 10
+                    sl     = min(sl, new_sl)          # never move SL backwards (for SELL: never increase)
+                if hi >= sl:
+                    pnl     = (entry_price - sl) * qty
+                    capital += pnl
+                    trades[-1].update({"exit": sl, "pnl": round(pnl, 2),
+                                       "date_exit": dt_s, "exit_reason": "TRAIL_SL"})
+                    in_trade = None
+                    equity.append({"date": dt_s, "equity": round(capital, 2)})
+
+        # End of day: square off any open position at last close
+        if in_trade and trades and "pnl" not in trades[-1]:
+            last_close = float(grp["close"].iloc[-1])
+            pnl = (last_close - entry_price) * qty if in_trade == "BUY" \
+                  else (entry_price - last_close) * qty
+            capital += pnl
+            trades[-1].update({"exit": last_close, "pnl": round(pnl, 2),
+                                "date_exit": str(day), "exit_reason": "EOD"})
+            equity.append({"date": str(day), "equity": round(capital, 2)})
+
+    done = [t for t in trades if "pnl" in t]
+    if not done:
+        return {"error": "No completed trades — try a wider date range (at least 3 months of 15-min data)"}
+
+    pnls    = [t["pnl"] for t in done]
+    winners = [p for p in pnls if p > 0]
+    losers  = [p for p in pnls if p <= 0]
+    eq_vals = [e["equity"] for e in equity]
+    peak = initial_capital
+    max_dd = 0.0
+    for eq in eq_vals:
+        if eq > peak:
+            peak = eq
+        dd = (peak - eq) / peak * 100
+        if dd > max_dd:
+            max_dd = dd
+    ps     = pd.Series(pnls)
+    sharpe = float(ps.mean() / ps.std() * np.sqrt(252)) if ps.std() > 0 else 0.0
+
+    return {
+        "symbol": symbol,
+        "strategy": "15-Min Opening Range Breakout",
+        "start_date": start_date, "end_date": end_date,
+        "initial_capital": initial_capital,
+        "final_capital":   round(capital, 2),
+        "total_pnl":       round(capital - initial_capital, 2),
+        "total_trades":    len(done),
+        "winning_trades":  len(winners),
+        "losing_trades":   len(losers),
+        "win_rate":        round(len(winners) / len(done) * 100, 1),
+        "avg_win":         round(float(np.mean(winners)), 2) if winners else 0,
+        "avg_loss":        round(float(np.mean(losers)),  2) if losers  else 0,
+        "max_drawdown":    round(max_dd, 2),
+        "sharpe_ratio":    round(sharpe, 2),
+        "equity_curve":    equity,
+        "trades":          done[:50],
+    }
+
+
 # ─── Built-in strategy runner ────────────────────────────────────────────────
 
 def run_backtest(symbol, strategy, start_date, end_date,
                  interval="1d", initial_capital=100000.0, qty=1) -> dict:
+    if strategy == "orb_15min":
+        return _run_orb(symbol, start_date, end_date, initial_capital, qty)
+
     yf_sym = get_yf_symbol(symbol)
     df = yf.download(yf_sym, start=start_date, end=end_date,
                      interval=interval, progress=False, auto_adjust=True)

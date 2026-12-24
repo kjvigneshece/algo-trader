@@ -6,6 +6,7 @@ import type { BacktestResult } from '../../types'
 const API = import.meta.env.VITE_API_URL || ''
 
 const STRATEGIES = [
+  { key: 'orb_15min',    name: '15-Min Opening Range Breakout' },
   { key: 'rsi_oversold',   name: 'RSI Oversold/Overbought' },
   { key: 'macd_crossover', name: 'MACD Crossover' },
   { key: 'ema_crossover',  name: 'EMA 20/50 Crossover' },
