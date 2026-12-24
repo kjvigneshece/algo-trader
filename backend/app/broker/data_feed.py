@@ -2,6 +2,7 @@ import asyncio
 import logging
 import threading
 import time
+from datetime import datetime, timedelta
 from typing import Optional
 
 import pandas as pd
@@ -308,6 +309,44 @@ async def get_quote_async(symbol: str) -> dict:
 
 async def get_ohlcv_async(symbol: str, interval: str = "5m", period: Optional[str] = None) -> dict:
     return await asyncio.to_thread(get_ohlcv, symbol, interval, period)
+
+
+def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
+                              interval: str = "15m") -> pd.DataFrame:
+    """
+    Yahoo Finance limits intraday (<=1h) data to ~60 days per request.
+    This function downloads in 59-day chunks and stitches them together,
+    allowing up to several years of intraday history.
+    """
+    start = datetime.strptime(start_date, "%Y-%m-%d")
+    end   = datetime.strptime(end_date,   "%Y-%m-%d")
+    chunk_days = 59
+    frames: list = []
+    cursor = start
+    while cursor < end:
+        chunk_end = min(cursor + timedelta(days=chunk_days), end)
+        try:
+            df = yf.download(
+                yf_symbol,
+                start=cursor.strftime("%Y-%m-%d"),
+                end=chunk_end.strftime("%Y-%m-%d"),
+                interval=interval,
+                progress=False,
+                auto_adjust=True,
+            )
+            if not df.empty:
+                frames.append(df)
+        except Exception as e:
+            logger.warning("Chunk download failed %s→%s: %s", cursor.date(), chunk_end.date(), e)
+        cursor = chunk_end
+
+    if not frames:
+        return pd.DataFrame()
+
+    combined = pd.concat(frames)
+    combined = combined[~combined.index.duplicated(keep="first")]
+    combined.sort_index(inplace=True)
+    return combined
 
 
 def search_symbols(query: str) -> list:

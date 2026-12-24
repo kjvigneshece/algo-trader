@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from app.broker.data_feed import get_yf_symbol
+from app.broker.data_feed import get_yf_symbol, download_intraday_chunked
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -303,10 +303,9 @@ def _run_orb(symbol: str, start_date: str, end_date: str,
     - One trade per day, no position averaging
     """
     yf_sym = get_yf_symbol(symbol)
-    df = yf.download(yf_sym, start=start_date, end=end_date,
-                     interval="15m", progress=False, auto_adjust=True)
+    df = download_intraday_chunked(yf_sym, start_date, end_date, interval="15m")
     if df.empty or len(df) < 10:
-        return {"error": f"Insufficient 15-min data for {symbol}. Use a date range of at least 3 months."}
+        return {"error": f"Insufficient 15-min data for {symbol}. Yahoo Finance may not have intraday history that far back — try the last 1-2 years."}
 
     df.columns = [c[0].lower() if isinstance(c, tuple) else c.lower() for c in df.columns]
     df = df.reset_index()
@@ -436,8 +435,11 @@ def run_backtest(symbol, strategy, start_date, end_date,
         return _run_orb(symbol, start_date, end_date, initial_capital, qty)
 
     yf_sym = get_yf_symbol(symbol)
-    df = yf.download(yf_sym, start=start_date, end=end_date,
-                     interval=interval, progress=False, auto_adjust=True)
+    if interval in ("1m", "2m", "5m", "15m", "30m", "1h"):
+        df = download_intraday_chunked(yf_sym, start_date, end_date, interval)
+    else:
+        df = yf.download(yf_sym, start=start_date, end=end_date,
+                         interval=interval, progress=False, auto_adjust=True)
     if df.empty or len(df) < 30:
         return {"error": f"Insufficient data for {symbol}"}
 
@@ -522,8 +524,11 @@ def run_custom_backtest(symbol, description, start_date, end_date,
         return {"error": "AI could not extract buy/sell conditions. Please be more specific."}
 
     yf_sym = get_yf_symbol(symbol)
-    df = yf.download(yf_sym, start=start_date, end=end_date,
-                     interval=interval, progress=False, auto_adjust=True)
+    if interval in ("1m", "2m", "5m", "15m", "30m", "1h"):
+        df = download_intraday_chunked(yf_sym, start_date, end_date, interval)
+    else:
+        df = yf.download(yf_sym, start=start_date, end=end_date,
+                         interval=interval, progress=False, auto_adjust=True)
     if df.empty or len(df) < 30:
         return {"error": f"Insufficient data for {symbol}"}
 
