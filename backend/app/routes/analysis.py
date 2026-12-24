@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Query
 import asyncio
+from functools import partial
 from app.broker.data_feed import get_ohlcv_async, get_quote
 from app.analysis.indicators import compute_indicators
 from app.analysis.patterns import detect_patterns
@@ -62,8 +63,9 @@ async def analyze(symbol: str, interval: str = Query("5m"), mode: str = Query("s
         for p in trend_patterns[:3]
     ]
 
-    suggestion = analyze_with_groq(
-        symbol, price, interval, indicators, all_patterns, candles, trend_context, mode
+    suggestion = await asyncio.get_event_loop().run_in_executor(
+        None,
+        partial(analyze_with_groq, symbol, price, interval, indicators, all_patterns, candles, trend_context, mode)
     )
 
     # Derive higher-TF bias for display in the frontend

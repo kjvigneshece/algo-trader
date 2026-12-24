@@ -9,6 +9,13 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
+# Log key status at import time — visible in Render startup logs
+_key = settings.groq_api_key or ""
+if _key:
+    logger.info("GROQ_API_KEY loaded (starts: %s...)", _key[:8])
+else:
+    logger.warning("GROQ_API_KEY is NOT set — AI analysis will use rule-based fallback")
+
 # Primary model: accurate. Fallback: fast, higher rate-limit headroom.
 _MODEL_PRIMARY  = os.getenv("GROQ_MODEL",          "llama-3.3-70b-versatile")
 _MODEL_FALLBACK = os.getenv("GROQ_MODEL_FALLBACK",  "llama-3.1-8b-instant")
@@ -171,7 +178,7 @@ def _call_model(client, model: str, system: str, user: str):
             {"role": "user",   "content": user},
         ],
         temperature=0.15,
-        max_tokens=1000,
+        max_tokens=1500,
         response_format={"type": "json_object"},
     )
 
@@ -240,12 +247,16 @@ def analyze_with_groq(
 
         except Exception as e:
             status = getattr(e, "status_code", None)
+            err_type = type(e).__name__
             if status == 429:
                 _model_blocked[model] = time.time() + 60
                 logger.warning("Model %s rate-limited (429) — blocked 60s", model)
+            elif status in (401, 403):
+                _model_blocked[model] = time.time() + 300
+                logger.error("Model %s auth error (%s) — check GROQ_API_KEY", model, status)
             else:
-                _model_blocked[model] = time.time() + 5
-                logger.warning("Model %s error (status=%s): %s", model, status, e)
+                _model_blocked[model] = time.time() + 10
+                logger.warning("Model %s failed type=%s status=%s: %s", model, err_type, status, e)
 
     logger.warning("All Groq models unavailable — using rule-based fallback")
     return _rule_based(symbol, current_price, indicators, patterns, trend_context)
