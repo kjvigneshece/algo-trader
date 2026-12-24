@@ -677,7 +677,7 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
         from app.broker.angel_one import is_connected, get_historical_chunked
         if is_connected():
             nse_sym = _yf_to_nse_sym(yf_symbol)
-            if nse_sym and nse_sym not in COMMODITIES:
+            if nse_sym:
                 df = get_historical_chunked(nse_sym, start_date, end.strftime("%Y-%m-%d"), interval)
                 if not df.empty and len(df) >= 10:
                     logger.info("Angel One intraday: %d rows for %s", len(df), nse_sym)
