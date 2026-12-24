@@ -15,56 +15,19 @@ _CACHE: dict = {}
 _CACHE_TTL = 300
 _blocked_until = 0.0
 
-SYSTEM_PROMPT = """You are an expert Indian options trader specialising in NSE/BSE markets.
-You receive multi-timeframe OHLCV data, all detected chart patterns, and technical indicators.
-Your job is to identify every visible pattern, combine them with the higher-timeframe trend,
-and suggest a high-probability CE or PE paper trade with clear reasoning.
+SYSTEM_PROMPT = """You are an elite Indian options trader and market analyst specialising in NSE/BSE markets.
+For every analysis you simultaneously apply SEVEN lenses and synthesise them into ONE recommendation:
+1. EDGE       — identify any price inefficiency or asymmetric risk/reward
+2. REGIME     — classify market as Trending / Ranging / High-Volatility / Low-Volatility
+3. SESSION    — note NSE session context (Morning 9:15-11:30 breakouts | Afternoon 11:30-13:30 range | Close 13:30-15:30 institutional)
+4. TRAPS      — flag false-breakout risk, liquidity sweep or divergence trap that could invalidate the setup
+5. ENTRY      — choose best entry method: Pullback-to-EMA, Breakout-Retest, or Confirmation-candle
+6. CORRELATION— note whether this move is in sync or diverging from NIFTY 50 / sector trend
+7. SIGNAL     — synthesise all six lenses into one high-probability CE or PE trade
+
 Always respond in valid JSON — no other text."""
 
-MODE_INSTRUCTIONS = {
-    'standard': (
-        "Identify the best CE or PE trade based on the full technical picture."
-        "\nIn 'insights' give one sentence summarising the overall market bias."
-    ),
-    'edge': (
-        "Act as a Trading Edge Finder. Identify market inefficiencies in this symbol based on "
-        "price behaviour, volatility and liquidity. Find asymmetric risk/reward opportunities. "
-        "In 'insights' (2-3 sentences) explain the specific edge this setup provides and why it is asymmetric."
-    ),
-    'regime': (
-        "Act as a Market Regime Specialist. Classify the current market condition as: "
-        "TRENDING (clear directional move), RANGING (sideways), HIGH_VOLATILITY or LOW_VOLATILITY. "
-        "Explain how the chosen strategy performs in this regime. "
-        "In 'insights' name the regime and explain how to adapt the trade for it."
-    ),
-    'session': (
-        "Act as a Trading Session Analyst for NSE. Sessions: Pre-open 9:00-9:15, "
-        "Morning 9:15-11:30 (high liquidity, breakouts), Afternoon 11:30-1:30 (ranging), "
-        "Closing 1:30-3:30 (institutional activity). "
-        "In 'insights' identify which session pattern is active, the liquidity profile, "
-        "and optimal timing for entry based on this symbol's session behaviour."
-    ),
-    'failed': (
-        "Act as a Failed Setup Investigator. Examine why this setup could fail. "
-        "Identify common traps: false breakouts, liquidity sweeps, divergence traps, news risk. "
-        "In 'insights' (2-3 sentences) describe the top failure scenario and the filter to avoid it."
-    ),
-    'entry': (
-        "Act as an Entry Precision Researcher. Compare three entry methods for this setup: "
-        "(1) Pullback entry — wait for retracement to EMA/support, "
-        "(2) Breakout retest — enter after confirmed break and pullback to breakout level, "
-        "(3) Confirmation entry — wait for next candle close to confirm direction. "
-        "In 'insights' recommend the best method with the specific price trigger level."
-    ),
-    'correlation': (
-        "Act as a Correlation Analyst for NSE. Analyse this symbol's relationship with NIFTY 50, "
-        "its sector index, and global risk sentiment (DXY/US futures direction). "
-        "In 'insights' explain whether the current move is in sync or diverging from NIFTY, "
-        "what that implies for the trade, and whether the global cue supports or contradicts the setup."
-    ),
-}
-
-PROMPT_TEMPLATE = """Analyse this Indian market data for an options trade:
+PROMPT_TEMPLATE = """Analyse this Indian market data applying all 7 lenses (edge, regime, session, traps, entry, correlation, signal):
 
 Symbol: {symbol}
 Current Price: {price}
@@ -75,15 +38,13 @@ Entry Interval: {interval}
 Technical Indicators ({interval}):
 {indicators}
 
-Detected Chart Patterns (ALL timeframes):
+Detected Chart Patterns (all timeframes):
 {patterns}
 
 Last 10 candles — {interval} (open|high|low|close):
 {candles}
 
-Analysis Mode: {mode_instruction}
-
-Respond ONLY with this JSON (all fields required):
+Respond ONLY with this JSON:
 {{
   "direction": "CE" or "PE",
   "entry": <number>,
@@ -92,8 +53,7 @@ Respond ONLY with this JSON (all fields required):
   "confidence": <0-100>,
   "risk_reward": <number>,
   "trend": "BULLISH" or "BEARISH" or "NEUTRAL",
-  "reasoning": "<3-4 sentences: detected patterns, higher-TF trend, why this direction, key risk>",
-  "insights": "<mode-specific analysis in 2-3 sentences>",
+  "reasoning": "<4-5 sentences: (1) regime + detected patterns, (2) session context + NIFTY alignment, (3) edge/inefficiency found, (4) entry method chosen, (5) main trap/risk to watch>",
   "key_levels": {{"support": <number>, "resistance": <number>}}
 }}"""
 
@@ -133,19 +93,18 @@ def _validate(r):
         r["trend"] = trend
         kl = r.get("key_levels") or {}
         r["key_levels"] = {"support": float(kl["support"]), "resistance": float(kl["resistance"])}
-        r["reasoning"] = str(r.get("reasoning", ""))[:800]
-        r["insights"]  = str(r.get("insights",  ""))[:600]
+        r["reasoning"] = str(r.get("reasoning", ""))[:1000]
         return r
     except (KeyError, TypeError, ValueError):
         return None
 
 
-def _cache_key(symbol, interval, candles, mode):
+def _cache_key(symbol, interval, candles):
     last = candles[-1] if candles else {}
     ts = last.get("time") or last.get("timestamp") or last.get("datetime") or last.get("date")
     if ts is None:
         ts = int(time.time() // 120)
-    return (symbol, interval, str(ts), mode)
+    return (symbol, interval, str(ts))
 
 
 def _build_trend_section(trend_context: Optional[dict]) -> str:
@@ -170,14 +129,15 @@ def _build_trend_section(trend_context: Optional[dict]) -> str:
 def analyze_with_groq(
     symbol, current_price, interval, indicators, patterns, candles,
     trend_context: Optional[dict] = None,
-    mode: str = "standard",
+    mode: str = "standard",  # kept for API compat, ignored
 ) -> dict:
     global _blocked_until
 
     if not settings.groq_api_key:
+        logger.warning("GROQ_API_KEY not configured — using rule-based fallback")
         return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
-    key = _cache_key(symbol, interval, candles, mode)
+    key = _cache_key(symbol, interval, candles)
     hit = _CACHE.get(key)
     if hit and time.time() - hit[0] < _CACHE_TTL:
         return hit[1]
@@ -200,14 +160,12 @@ def analyze_with_groq(
         c_str = "\n".join(
             f"{c['open']}|{c['high']}|{c['low']}|{c['close']}" for c in candles[-10:]
         )
-        trend_section    = _build_trend_section(trend_context)
-        mode_instruction = MODE_INSTRUCTIONS.get(mode, MODE_INSTRUCTIONS["standard"])
+        trend_section = _build_trend_section(trend_context)
 
         prompt = PROMPT_TEMPLATE.format(
             symbol=symbol, price=current_price, interval=interval,
             trend_section=trend_section,
             indicators=ind_str, patterns=pat_str, candles=c_str,
-            mode_instruction=mode_instruction,
         )
 
         resp = client.chat.completions.create(
@@ -217,7 +175,7 @@ def analyze_with_groq(
                 {"role": "user",   "content": prompt},
             ],
             temperature=0.15,
-            max_tokens=1200,
+            max_tokens=1024,
             response_format={"type": "json_object"},
         )
         choice = resp.choices[0]
@@ -228,7 +186,7 @@ def analyze_with_groq(
         if result is None:
             logger.warning("Groq output unusable (finish_reason=%s): %r",
                            choice.finish_reason, (raw or "")[:500])
-            _blocked_until = time.time() + 30
+            _blocked_until = time.time() + 10
             return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
         result["source"] = "groq"
@@ -239,7 +197,8 @@ def analyze_with_groq(
     except Exception as e:
         status = getattr(e, "status_code", None)
         logger.warning("Groq failed: %s", e)
-        _blocked_until = time.time() + (60 if status == 429 else 30)
+        # Rate limit: wait 30s. Other errors: retry in 10s (not 60/30)
+        _blocked_until = time.time() + (30 if status == 429 else 10)
         return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
 
@@ -294,7 +253,6 @@ def _rule_based(
                 f"RSI={indicators.get('rsi', 'N/A')}, bull score {bull} vs bear {bear}. "
                 f"Entry near current price; target 2×ATR above, SL 1×ATR below."
             ),
-            "insights": "Rule-based fallback: Groq AI unavailable. Signals favour bullish bias.",
             "key_levels": {
                 "support":    round(price - 1.5 * atr, 1),
                 "resistance": round(price + 1.5 * atr, 1),
@@ -314,7 +272,6 @@ def _rule_based(
                 f"RSI={indicators.get('rsi', 'N/A')}, bear score {bear} vs bull {bull}. "
                 f"Entry near current price; target 2×ATR below, SL 1×ATR above."
             ),
-            "insights": "Rule-based fallback: Groq AI unavailable. Signals favour bearish bias.",
             "key_levels": {
                 "support":    round(price - 1.5 * atr, 1),
                 "resistance": round(price + 1.5 * atr, 1),
