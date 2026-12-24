@@ -23,11 +23,24 @@ class OrderReq(BaseModel):
 class CloseReq(BaseModel):
     exit_price: float
 
+class EditOrderReq(BaseModel):
+    entry_price: Optional[float] = None
+    target_price: Optional[float] = None
+    sl_price: Optional[float] = None
+    current_market_price: Optional[float] = None
+
 @router.post("/order")
 async def place(req: OrderReq, db: AsyncSession = Depends(get_db)):
     return await engine.place_order(db, req.symbol, req.instrument_type, req.side, req.quantity,
                                      req.entry_price, req.target_price, req.sl_price, req.notes,
                                      req.order_type, req.current_price, req.validity)
+
+@router.patch("/order/{oid}")
+async def edit(oid: int, req: EditOrderReq, db: AsyncSession = Depends(get_db)):
+    r = await engine.edit_order(db, oid, req.entry_price, req.target_price, req.sl_price,
+                                 req.current_market_price)
+    if "error" in r: raise HTTPException(400, r["error"])
+    return r
 
 @router.put("/order/{oid}/close")
 async def close(oid: int, req: CloseReq, db: AsyncSession = Depends(get_db)):

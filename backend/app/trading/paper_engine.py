@@ -14,10 +14,25 @@ async def execute_pending_orders(db, symbol: str, current_price: float) -> List[
     activated = []
     for order in r.scalars().all():
         triggered = False
-        if order.side == OrderSide.BUY and current_price <= order.entry_price:
-            triggered = True
-        elif order.side == OrderSide.SELL and current_price >= order.entry_price:
-            triggered = True
+        placed = order.placed_at_price  # market price when order was created
+        limit  = order.entry_price
+
+        if order.side == OrderSide.BUY:
+            if placed is not None and placed < limit:
+                # Stop-buy: price was below limit, trigger when price rises TO/ABOVE limit
+                triggered = current_price >= limit
+            else:
+                # Normal BUY LIMIT: price was above limit, trigger when price drops TO/BELOW limit
+                triggered = current_price <= limit
+
+        elif order.side == OrderSide.SELL:
+            if placed is not None and placed > limit:
+                # Stop-sell: price was above limit, trigger when price drops TO/BELOW limit
+                triggered = current_price <= limit
+            else:
+                # Normal SELL LIMIT: price was below limit, trigger when price rises TO/ABOVE limit
+                triggered = current_price >= limit
+
         if triggered:
             order.status = OrderStatus.OPEN
             await db.commit()
@@ -32,13 +47,15 @@ async def place_order(db, symbol, instrument_type, side, quantity, entry_price,
     if order_type == 'MARKET':
         actual_entry = current_price if current_price else entry_price
         status = OrderStatus.OPEN
+        placed_at = None
     else:
         actual_entry = entry_price
         status = OrderStatus.PENDING
+        placed_at = current_price  # remember market price at placement for direction logic
     order = PaperOrder(symbol=symbol, instrument_type=instrument_type, side=OrderSide(side),
                         quantity=quantity, entry_price=actual_entry, target_price=target_price,
                         sl_price=sl_price, notes=notes, status=status, order_type=order_type,
-                        validity=validity)
+                        validity=validity, placed_at_price=placed_at)
     db.add(order)
     await db.commit()
     await db.refresh(order)
@@ -119,6 +136,27 @@ async def cancel_order(db, order_id) -> dict:
     return _to_dict(order)
 
 
+async def edit_order(db, order_id, entry_price=None, target_price=None, sl_price=None,
+                     current_market_price=None) -> dict:
+    """Modify a PENDING limit order. Updates placed_at_price to current market so direction logic stays valid."""
+    r = await db.execute(select(PaperOrder).where(PaperOrder.id == order_id))
+    order = r.scalar_one_or_none()
+    if not order or order.status != OrderStatus.PENDING:
+        return {"error": "Only PENDING orders can be modified"}
+    if entry_price is not None:
+        order.entry_price = entry_price
+        # Refresh placed_at_price so the new limit price direction is evaluated correctly
+        if current_market_price is not None:
+            order.placed_at_price = current_market_price
+    if target_price is not None:
+        order.target_price = target_price
+    if sl_price is not None:
+        order.sl_price = sl_price
+    await db.commit()
+    await db.refresh(order)
+    return _to_dict(order)
+
+
 async def get_open_orders(db) -> List[dict]:
     r = await db.execute(
         select(PaperOrder)
@@ -184,6 +222,7 @@ def _to_dict(o: PaperOrder) -> dict:
             "status": o.status.value,
             "order_type": getattr(o, 'order_type', 'MARKET') or 'MARKET',
             "validity": getattr(o, 'validity', 'DAY') or 'DAY',
+            "placed_at_price": getattr(o, 'placed_at_price', None),
             "pnl": o.pnl, "notes": o.notes,
             "created_at": o.created_at.isoformat() if o.created_at else None,
             "closed_at": o.closed_at.isoformat() if o.closed_at else None}

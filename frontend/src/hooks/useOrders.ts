@@ -105,5 +105,16 @@ export function useOrders() {
     } catch (e: any) { toast.error('Cancel failed') }
   }, [refresh])
 
-  return { refresh, checkSl, placeOrder, closeOrder, cancelOrder }
+  const editOrder = useCallback(async (
+    id: number,
+    fields: { entry_price?: number; target_price?: number; sl_price?: number; current_market_price?: number }
+  ) => {
+    try {
+      await axios.patch(`${API}/api/trade/order/${id}`, fields)
+      toast.success('Order modified')
+      await refresh()
+    } catch (e: any) { toast.error(e?.response?.data?.detail || 'Modify failed') }
+  }, [refresh])
+
+  return { refresh, checkSl, placeOrder, closeOrder, cancelOrder, editOrder }
 }

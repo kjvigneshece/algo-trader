@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { RefreshCw, ChevronDown, ChevronUp, BrainCircuit, Layers, Briefcase, List } from 'lucide-react'
+import { RefreshCw, ChevronDown, ChevronUp, BrainCircuit, Layers, Briefcase, List, Pencil, Check, X } from 'lucide-react'
 import { useTraderStore } from '../../store'
 import { useOrders } from '../../hooks/useOrders'
 import AIPanel from '../Analysis/AIPanel'
@@ -30,9 +30,11 @@ interface Props {
 
 export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, onFormClose, mode = 'bar' }: Props) {
   const { openOrders, symbolQuotes } = useTraderStore()
-  const { refresh, checkSl, closeOrder, cancelOrder } = useOrders()
+  const { refresh, checkSl, closeOrder, cancelOrder, editOrder } = useOrders()
   const [tab, setTab] = useState<Tab>('ai')
   const [collapsed, setCollapsed] = useState(false)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editFields, setEditFields] = useState({ entry_price: 0, target_price: 0, sl_price: 0 })
 
   useEffect(() => {
     refresh()
@@ -223,20 +225,81 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
                             {order.validity || 'DAY'}
                           </span>
                         </div>
-                        <button onClick={() => cancelOrder(order.id)}
-                          className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs text-red-400">
-                          Cancel
-                        </button>
+                        <div className="flex gap-1">
+                          <button onClick={() => {
+                            setEditingId(order.id)
+                            setEditFields({ entry_price: order.entry_price, target_price: order.target_price ?? 0, sl_price: order.sl_price ?? 0 })
+                          }}
+                            className="px-2 py-1 bg-gray-700 hover:bg-blue-700 rounded text-xs text-blue-400 hover:text-white">
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button onClick={() => cancelOrder(order.id)}
+                            className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs text-red-400">
+                            Cancel
+                          </button>
+                        </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-x-3 text-gray-400">
-                        <span>Qty: <span className="text-white">{order.quantity}</span></span>
-                        <span>Trigger: <span className="text-yellow-300">₹{order.entry_price.toLocaleString('en-IN')}</span></span>
-                        <span>TGT: <span className="text-green-400">{order.target_price ? `₹${order.target_price}` : '—'}</span></span>
-                      </div>
-                      <p className="text-yellow-600 text-xs mt-1">
-                        Executes when price {order.side === 'BUY' ? 'drops to' : 'rises to'} ₹{order.entry_price}
-                        {order.validity !== 'CNC' && ' · Auto-cancels at 3:30 PM'}
-                      </p>
+
+                      {editingId === order.id ? (
+                        <div className="bg-gray-900 rounded p-2 mt-1 space-y-1.5">
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <div>
+                              <label className="text-gray-500 text-xs block mb-0.5">Trigger ₹</label>
+                              <input type="number" step="0.5"
+                                className="w-full bg-gray-700 rounded px-1.5 py-1 text-xs text-yellow-300"
+                                value={editFields.entry_price}
+                                onChange={e => setEditFields(f => ({ ...f, entry_price: +e.target.value }))} />
+                            </div>
+                            <div>
+                              <label className="text-gray-500 text-xs block mb-0.5">Target ₹</label>
+                              <input type="number" step="0.5"
+                                className="w-full bg-gray-700 rounded px-1.5 py-1 text-xs text-green-300"
+                                value={editFields.target_price}
+                                onChange={e => setEditFields(f => ({ ...f, target_price: +e.target.value }))} />
+                            </div>
+                            <div>
+                              <label className="text-gray-500 text-xs block mb-0.5">SL ₹</label>
+                              <input type="number" step="0.5"
+                                className="w-full bg-gray-700 rounded px-1.5 py-1 text-xs text-red-300"
+                                value={editFields.sl_price}
+                                onChange={e => setEditFields(f => ({ ...f, sl_price: +e.target.value }))} />
+                            </div>
+                          </div>
+                          <div className="flex gap-1 mt-1">
+                            <button onClick={() => {
+                              const ltp = symbolQuotes[order.symbol]
+                              editOrder(order.id, { ...editFields, current_market_price: ltp })
+                              setEditingId(null)
+                            }}
+                              className="flex-1 py-1 bg-blue-700 hover:bg-blue-600 rounded text-xs font-medium flex items-center justify-center gap-1">
+                              <Check className="w-3 h-3" /> Save
+                            </button>
+                            <button onClick={() => setEditingId(null)}
+                              className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs text-gray-400 flex items-center gap-1">
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-3 gap-x-3 text-gray-400">
+                            <span>Qty: <span className="text-white">{order.quantity}</span></span>
+                            <span>Trigger: <span className="text-yellow-300">₹{order.entry_price.toLocaleString('en-IN')}</span></span>
+                            <span>TGT: <span className="text-green-400">{order.target_price ? `₹${order.target_price}` : '—'}</span></span>
+                          </div>
+                          <p className="text-yellow-600 text-xs mt-1">
+                            {order.side === 'BUY'
+                              ? (order.placed_at_price && order.placed_at_price < order.entry_price
+                                  ? `Executes when price rises to ₹${order.entry_price} (breakout buy)`
+                                  : `Executes when price drops to ₹${order.entry_price} (dip buy)`)
+                              : (order.placed_at_price && order.placed_at_price > order.entry_price
+                                  ? `Executes when price drops to ₹${order.entry_price} (breakdown sell)`
+                                  : `Executes when price rises to ₹${order.entry_price} (rally sell)`)
+                            }
+                            {order.validity !== 'CNC' && ' · Auto-cancels at 3:30 PM'}
+                          </p>
+                        </>
+                      )}
                     </div>
                   ))}
                 </div>

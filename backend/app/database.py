@@ -24,3 +24,7 @@ async def init_db():
             await conn.execute(text("ALTER TABLE paper_orders ADD COLUMN validity VARCHAR DEFAULT 'DAY'"))
         except Exception:
             pass
+        try:
+            await conn.execute(text("ALTER TABLE paper_orders ADD COLUMN placed_at_price REAL"))
+        except Exception:
+            pass

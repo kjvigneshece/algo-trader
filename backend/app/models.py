@@ -27,6 +27,7 @@ class PaperOrder(Base):
     status = Column(SAEnum(OrderStatus), default=OrderStatus.OPEN)
     order_type = Column(String, default='MARKET', server_default='MARKET')
     validity = Column(String, default='DAY', server_default='DAY')
+    placed_at_price = Column(Float, nullable=True)
     pnl = Column(Float, nullable=True)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
