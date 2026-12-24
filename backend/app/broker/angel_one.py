@@ -189,7 +189,11 @@ def get_historical_candles(symbol: str, interval: str,
             logger.warning("Angel One getCandleData empty for %s: %s", symbol, resp.get("message"))
             return pd.DataFrame()
         df = pd.DataFrame(resp["data"], columns=["Datetime", "Open", "High", "Low", "Close", "Volume"])
-        df["Datetime"] = pd.to_datetime(df["Datetime"]).dt.tz_localize("Asia/Kolkata")
+        dt = pd.to_datetime(df["Datetime"])
+        if dt.dt.tz is None:
+            df["Datetime"] = dt.dt.tz_localize("Asia/Kolkata")
+        else:
+            df["Datetime"] = dt.dt.tz_convert("Asia/Kolkata")
         df = df.set_index("Datetime")
         logger.info("Angel One: %d %s candles for %s", len(df), interval, symbol)
         return df
