@@ -44,7 +44,7 @@ UNLESS RSI shows clear overbought (>70) or oversold (<30) AND at least 2 chart p
 confirm a reversal. A short-term pullback on a lower timeframe is NOT enough reason to
 go counter-trend. Favour the higher-timeframe direction in all borderline cases.
 
-Always respond in valid JSON — no other text."""
+Always respond with ONLY a valid JSON object — no markdown, no explanation, no extra text before or after the JSON.
 
 PROMPT_TEMPLATE = """Analyse this Indian market data applying all 7 lenses (edge, regime, session, traps, entry, correlation, signal):
 
@@ -83,7 +83,9 @@ Respond ONLY with this JSON:
     "correlation": "<one-line: in sync or diverging from NIFTY 50 / sector trend>",
     "signal": "<one-line: final synthesised high-probability verdict>"
   }}
-}}"""
+}}
+
+OUTPUT ONLY THE JSON OBJECT ABOVE. DO NOT ADD ANY TEXT BEFORE OR AFTER IT."""
 
 
 def _parse_json_loose(raw):
@@ -181,7 +183,6 @@ def _call_model(client, model: str, system: str, user: str):
         ],
         temperature=0.15,
         max_tokens=1500,
-        response_format={"type": "json_object"},
     )
 
 
