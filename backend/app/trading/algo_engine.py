@@ -214,6 +214,8 @@ async def _run_algo(symbol: str, config: dict):
 
 
 async def start_algo(symbol: str, config: dict) -> dict:
+    if not _is_market_hours():
+        return {"status": "rejected", "symbol": symbol, "reason": "Market is closed. Algo can only start between 9:15 AM and 3:25 PM IST on weekdays."}
     if symbol in _sessions:
         task = _sessions[symbol].get("task")
         if task and not task.done():

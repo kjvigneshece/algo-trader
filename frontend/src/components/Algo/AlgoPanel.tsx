@@ -21,7 +21,7 @@ export default function AlgoPanel() {
   const [zerodhaConnected, setZerodhaConnected] = useState(false)
   const [zerodhaLoading, setZerodhaLoading] = useState(false)
 
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const [startError, setStartError] = useState<string | null>(null)
 
   const currentSession = sessions.find(s => s.symbol === symbol.toUpperCase())
   const isRunning = currentSession?.running ?? false
@@ -57,6 +57,7 @@ export default function AlgoPanel() {
 
   async function handleStart() {
     setLoading(true)
+    setStartError(null)
     try {
       const config: AlgoConfig = {
         symbol: symbol.toUpperCase(),
@@ -67,11 +68,16 @@ export default function AlgoPanel() {
         validity,
         zerodha_symbol: zerodhaSymbol || undefined,
       }
-      await fetch(`${API}/api/algo/start`, {
+      const r = await fetch(`${API}/api/algo/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config),
       })
+      const data = await r.json()
+      if (data.status === 'rejected') {
+        setStartError(data.reason)
+        return
+      }
       await fetchStatus()
       pollRef.current = setInterval(fetchStatus, 10_000)
     } finally {
@@ -221,6 +227,14 @@ export default function AlgoPanel() {
           </div>
         )}
       </div>
+
+      {/* Market closed error */}
+      {startError && (
+        <div className="flex items-start gap-2 bg-red-900/30 border border-red-700/40 rounded-lg px-2.5 py-2 text-red-300 text-xs">
+          <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          <span>{startError}</span>
+        </div>
+      )}
 
       {/* Start / Stop */}
       <button
