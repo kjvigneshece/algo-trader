@@ -248,7 +248,7 @@ def _fetch_ohlcv(symbol: str, interval: str, period: Optional[str]) -> dict:
                     from_angel_one = True
                     logger.info("Angel One live chart: %d %s candles for %s", len(df), interval, symbol)
         except Exception as e:
-            logger.debug("Angel One live chart failed for %s: %s", symbol, e)
+            logger.warning("Angel One live chart failed for %s: %s", symbol, e)
 
     # ── Fallback: yfinance ────────────────────────────────────────────────────
     if df is None or df.empty:
@@ -710,7 +710,7 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
                     df.attrs['source'] = 'angel_one'
                     return df
     except Exception as e:
-        logger.debug("Angel One intraday attempt failed: %s", e)
+        logger.warning("Angel One intraday attempt failed: %s", e)
 
     # ── Fallback: Yahoo Finance in 59-day chunks ──────────────────────────────
     # yfinance only keeps ~59 days of intraday history; cap start accordingly

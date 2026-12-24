@@ -100,6 +100,59 @@ async def angelone_status():
     return get_status()
 
 
+@router.get("/angelone/diagnose")
+async def angelone_diagnose():
+    """Step-by-step Angel One connectivity and data fetch diagnosis."""
+    import sqlite3
+    from datetime import datetime, timedelta
+
+    steps = {}
+
+    # 1. Check DB credentials
+    def _get(key):
+        try:
+            con = sqlite3.connect("algo_trader.db")
+            row = con.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+            con.close()
+            return bool(row and row[0] and row[0].strip())
+        except Exception as e:
+            return str(e)
+
+    steps["db_api_key"]     = _get("cfg_angel_api_key")
+    steps["db_client_id"]   = _get("cfg_angel_client_id")
+    steps["db_password"]    = _get("cfg_angel_password")
+    steps["db_totp_secret"] = _get("cfg_angel_totp_secret")
+
+    # 2. Try ensure_connected
+    from app.broker.angel_one import ensure_connected, is_connected, get_historical_chunked, _AVAILABLE
+    steps["smartapi_installed"] = _AVAILABLE
+    try:
+        connected = await __import__('asyncio').to_thread(ensure_connected)
+        steps["ensure_connected"] = connected
+    except Exception as e:
+        steps["ensure_connected"] = f"ERROR: {e}"
+        connected = False
+
+    steps["is_connected_after"] = is_connected()
+
+    # 3. Try fetching NIFTY candles
+    if connected:
+        try:
+            end   = datetime.now().strftime("%Y-%m-%d")
+            start = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
+            df = await __import__('asyncio').to_thread(
+                get_historical_chunked, "NIFTY", start, end, "15m"
+            )
+            steps["nifty_15m_rows"] = len(df)
+            steps["nifty_15m_empty"] = df.empty
+            if not df.empty:
+                steps["nifty_15m_sample"] = str(df.index[-1])
+        except Exception as e:
+            steps["nifty_15m_error"] = str(e)
+
+    return steps
+
+
 @router.post("/angelone/disconnect")
 async def angelone_disconnect():
     from app.broker.angel_one import disconnect
