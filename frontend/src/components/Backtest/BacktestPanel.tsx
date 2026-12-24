@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import axios from 'axios'
-import { Play, Sparkles, ChevronDown, ChevronUp } from 'lucide-react'
+import { Play, Sparkles, ChevronDown, ChevronUp, Search } from 'lucide-react'
 import type { BacktestResult } from '../../types'
 
 const API = import.meta.env.VITE_API_URL || ''
@@ -18,10 +18,6 @@ const STRATEGIES = [
   { key: 'supertrend',     name: 'Supertrend (ATR)' },
   { key: 'adx_trend',      name: 'ADX Trend Filter' },
 ]
-
-const SYMS = ['NIFTY','BANKNIFTY','FINNIFTY','RELIANCE','TCS','INFY',
-              'HDFCBANK','ICICIBANK','SBIN','TATAMOTORS','SUNPHARMA',
-              'GOLD','CRUDEOIL']
 
 const IVLS = [
   { v: '1d',  l: 'Daily' },
@@ -54,6 +50,71 @@ interface AiInterpretation {
 
 interface CustomResult extends BacktestResult {
   ai_interpretation?: AiInterpretation
+}
+
+function SymbolSearch({ value, onChange }: { value: string; onChange: (s: string) => void }) {
+  const [query, setQuery] = useState(value)
+  const [results, setResults] = useState<Array<{ symbol: string; type: string }>>([])
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
+
+  useEffect(() => {
+    if (!query.trim() || query === value) { setResults([]); return }
+    const t = setTimeout(() => {
+      axios.get(`${API}/api/market/search?q=${encodeURIComponent(query.toUpperCase())}`)
+        .then(r => { setResults(r.data || []); setOpen(true) })
+        .catch(() => setResults([]))
+    }, 300)
+    return () => clearTimeout(t)
+  }, [query])
+
+  const select = (sym: string) => {
+    onChange(sym)
+    setQuery(sym)
+    setResults([])
+    setOpen(false)
+  }
+
+  const TYPE_COLOR: Record<string, string> = {
+    INDEX: 'bg-blue-900 text-blue-200',
+    STOCK: 'bg-green-900 text-green-200',
+    COMMODITY: 'bg-yellow-900 text-yellow-200',
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <label className="text-gray-500 text-xs mb-1 block">Symbol</label>
+      <div className="relative">
+        <Search className="absolute left-2 top-2.5 w-3.5 h-3.5 text-gray-500" />
+        <input
+          className="w-full bg-gray-800 rounded-lg pl-7 pr-3 py-2 border border-gray-700 text-sm focus:border-blue-500 outline-none"
+          value={query}
+          onChange={e => setQuery(e.target.value.toUpperCase())}
+          onFocus={() => query !== value && results.length > 0 && setOpen(true)}
+          placeholder="Search symbol…"
+        />
+      </div>
+      {open && results.length > 0 && (
+        <div className="absolute z-20 w-full mt-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl max-h-48 overflow-y-auto">
+          {results.map(r => (
+            <button key={r.symbol} onClick={() => select(r.symbol)}
+              className="w-full text-left px-3 py-2 hover:bg-gray-700 flex justify-between items-center text-sm">
+              <span className="font-medium">{r.symbol}</span>
+              <span className={`text-xs px-1.5 py-0.5 rounded ${TYPE_COLOR[r.type] ?? ''}`}>{r.type}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function ResultStats({ result }: { result: BacktestResult }) {
@@ -123,8 +184,9 @@ function BuiltinTab() {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
+        <SymbolSearch value={form.symbol} onChange={s => setForm(f => ({ ...f, symbol: s }))} />
+
         {([
-          { label: 'Symbol',   key: 'symbol',   opts: SYMS.map(s => ({ v: s, l: s })) },
           { label: 'Strategy', key: 'strategy', opts: STRATEGIES.map(s => ({ v: s.key, l: s.name })) },
           { label: 'Interval', key: 'interval', opts: IVLS },
         ] as const).map(({ label, key, opts }) => (
@@ -220,8 +282,9 @@ function CustomTab() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
+        <SymbolSearch value={form.symbol} onChange={s => setForm(f => ({ ...f, symbol: s }))} />
+
         {([
-          { label: 'Symbol',   key: 'symbol',   opts: SYMS.map(s => ({ v: s, l: s })) },
           { label: 'Interval', key: 'interval', opts: IVLS },
         ] as const).map(({ label, key, opts }) => (
           <div key={key}>
