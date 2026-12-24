@@ -713,9 +713,14 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
         logger.debug("Angel One intraday attempt failed: %s", e)
 
     # ── Fallback: Yahoo Finance in 59-day chunks ──────────────────────────────
+    # yfinance only keeps ~59 days of intraday history; cap start accordingly
+    _YF_MAX = {"1m": 7, "2m": 59, "5m": 59, "15m": 59, "30m": 59, "1h": 729}
+    yf_max_days = _YF_MAX.get(interval, 59)
+    yf_start = max(start, datetime.now() - timedelta(days=yf_max_days))
+
     chunk_days = 59
     frames: list = []
-    cursor = start
+    cursor = yf_start
     while cursor < end:
         chunk_end = min(cursor + timedelta(days=chunk_days), end)
         try:

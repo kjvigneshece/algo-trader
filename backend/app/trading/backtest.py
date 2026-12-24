@@ -574,6 +574,12 @@ def run_backtest(symbol, strategy, start_date, end_date,
         df = yf.download(yf_sym, start=start_date, end=end_date,
                          interval=interval, progress=False, auto_adjust=True)
     if df.empty or len(df) < 30:
+        if interval in ("1m", "5m", "15m", "30m", "1h"):
+            return {"error": (
+                f"Insufficient intraday data for {symbol} ({interval}). "
+                f"Yahoo Finance only provides ~60 days of intraday history. "
+                f"Connect Angel One in Settings for deeper history (up to 200 days for 15m)."
+            )}
         return {"error": f"Insufficient data for {symbol}"}
 
     df.columns = [c[0].lower() if isinstance(c, tuple) else c.lower() for c in df.columns]
@@ -666,6 +672,12 @@ def run_custom_backtest(symbol, description, start_date, end_date,
         df = yf.download(yf_sym, start=start_date, end=end_date,
                          interval=interval, progress=False, auto_adjust=True)
     if df.empty or len(df) < 30:
+        if interval in ("1m", "5m", "15m", "30m", "1h"):
+            return {"error": (
+                f"Insufficient intraday data for {symbol} ({interval}). "
+                f"Yahoo Finance only provides ~60 days of intraday history. "
+                f"Connect Angel One in Settings for deeper history (up to 200 days for 15m)."
+            )}
         return {"error": f"Insufficient data for {symbol}"}
 
     df.columns = [c[0].lower() if isinstance(c, tuple) else c.lower() for c in df.columns]
