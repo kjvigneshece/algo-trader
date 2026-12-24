@@ -48,3 +48,19 @@ async def health(): return {"status": "ok"}
 async def groq_health():
     from app.analysis.ai_engine import groq_status
     return groq_status()
+
+@app.get("/api/health/groq-models")
+async def groq_models():
+    import httpx
+    from app.analysis.ai_engine import _GROQ_KEY
+    if not _GROQ_KEY:
+        return {"error": "GROQ_API_KEY not set"}
+    async with httpx.AsyncClient() as client:
+        r = await client.get(
+            "https://api.groq.com/openai/v1/models",
+            headers={"Authorization": f"Bearer {_GROQ_KEY}"},
+            timeout=10,
+        )
+    data = r.json()
+    models = [m["id"] for m in data.get("data", [])]
+    return {"models": sorted(models)}
