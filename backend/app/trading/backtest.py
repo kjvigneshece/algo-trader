@@ -7,7 +7,8 @@ import pandas as pd
 import yfinance as yf
 
 from app.broker.data_feed import get_yf_symbol, download_intraday_chunked, \
-    get_nse_index_history_daily, get_nse_stock_history_daily, NSE_INDEX_NAMES
+    get_nse_index_history_daily, get_nse_stock_history_daily, NSE_INDEX_NAMES, \
+    get_nse_intraday_today, INDEXES
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -334,7 +335,7 @@ def _run_orb(symbol: str, start_date: str, end_date: str,
     yf_sym = get_yf_symbol(symbol)
     df = download_intraday_chunked(yf_sym, start_date, end_date, interval="15m")
     if df.empty or len(df) < 10:
-        return {"error": f"Insufficient 15-min data for {symbol}. Yahoo Finance may not have intraday history that far back — try the last 1-2 years."}
+        return {"error": f"Insufficient 15-min data for {symbol}. NSE India does not provide historical intraday data; Yahoo Finance may not have intraday history that far back — try the last 1-2 months."}
 
     df.columns = [c[0].lower() if isinstance(c, tuple) else c.lower() for c in df.columns]
     df = df.reset_index()
@@ -558,6 +559,8 @@ def run_custom_backtest(symbol, description, start_date, end_date,
     yf_sym = get_yf_symbol(symbol)
     if interval in ("1m", "2m", "5m", "15m", "30m", "1h"):
         df = download_intraday_chunked(yf_sym, start_date, end_date, interval)
+    elif interval == "1d":
+        df = _fetch_daily(symbol, start_date, end_date)
     else:
         df = yf.download(yf_sym, start=start_date, end=end_date,
                          interval=interval, progress=False, auto_adjust=True)

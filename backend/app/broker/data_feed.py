@@ -547,25 +547,155 @@ NSE_INDEX_NAMES = {
 }
 
 
+# ---------------------------------------------------------------------------
+# NSE India website – live intraday chart (cookie-based session)
+# NSE India does NOT provide historical intraday data via any free public API.
+# This fetches the current trading session's 1-min tick chart and resamples
+# it to any interval. It is used as the primary source for today's candles;
+# Yahoo Finance covers all historical chunks.
+# ---------------------------------------------------------------------------
+_NSE_WEB_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+_NSE_WEB_COOKIE_TTL: float = 240.0
+_nse_web_cookies_cache: dict = {}
+_nse_web_cookies_ts: float = 0.0
+_NSE_INDEX_CHART_NAMES = {
+    "NIFTY":      "NIFTY 50",
+    "BANKNIFTY":  "NIFTY BANK",
+    "FINNIFTY":   "NIFTY FIN SERVICE",
+    "MIDCPNIFTY": "NIFTY MIDCAP SELECT",
+}
+
+
+def _refresh_nse_web_cookies() -> dict:
+    global _nse_web_cookies_cache, _nse_web_cookies_ts
+    if time.time() - _nse_web_cookies_ts < _NSE_WEB_COOKIE_TTL:
+        return _nse_web_cookies_cache
+    try:
+        with httpx.Client(
+            timeout=10, follow_redirects=True,
+            headers={"User-Agent": _NSE_WEB_UA},
+        ) as c:
+            c.get("https://www.nseindia.com/")
+            _nse_web_cookies_cache = dict(c.cookies)
+            _nse_web_cookies_ts = time.time()
+            logger.debug("NSE web cookies refreshed (%d cookies)", len(_nse_web_cookies_cache))
+    except Exception as e:
+        logger.debug("NSE web cookie refresh failed: %s", e)
+    return _nse_web_cookies_cache
+
+
+def get_nse_intraday_today(symbol: str, interval: str = "15m") -> pd.DataFrame:
+    """
+    Fetch NSE India's live intraday chart for the current trading session.
+    Returns OHLCV DataFrame with IST DatetimeIndex, resampled to `interval`.
+    Returns empty DataFrame outside market hours or on any failure.
+    """
+    sym = symbol.upper()
+    try:
+        cookies = _refresh_nse_web_cookies()
+        if sym in _NSE_INDEX_CHART_NAMES:
+            nse_name = _NSE_INDEX_CHART_NAMES[sym].replace(" ", "%20")
+            url = f"https://www.nseindia.com/api/chart-databyindex?index={nse_name}&indices=true"
+        else:
+            url = f"https://www.nseindia.com/api/chart-databyindex?index={sym}"
+
+        with httpx.Client(
+            timeout=12, follow_redirects=True, cookies=cookies,
+            headers={
+                "User-Agent":       _NSE_WEB_UA,
+                "Accept":           "application/json, text/plain, */*",
+                "Referer":          "https://www.nseindia.com/",
+                "X-Requested-With": "XMLHttpRequest",
+            },
+        ) as c:
+            r = c.get(url)
+            r.raise_for_status()
+            data = r.json()
+
+        graph = data.get("grapthData") or data.get("graphData") or []
+        if not graph:
+            return pd.DataFrame()
+
+        rows = [
+            {
+                "Datetime": pd.Timestamp(int(pt[0]), unit="ms", tz="UTC").tz_convert("Asia/Kolkata"),
+                "Close":    float(pt[1]),
+            }
+            for pt in graph if len(pt) >= 2
+        ]
+        if not rows:
+            return pd.DataFrame()
+
+        df_tick = pd.DataFrame(rows).set_index("Datetime")
+        freq_map = {
+            "1m": "1min", "2m": "2min", "5m": "5min",
+            "15m": "15min", "30m": "30min", "1h": "60min",
+        }
+        freq  = freq_map.get(interval, "15min")
+        ohlcv = df_tick["Close"].resample(freq).ohlc().dropna()
+        ohlcv.columns = ["Open", "High", "Low", "Close"]
+        ohlcv["Volume"] = 0
+        logger.info("NSE India: %d %s candles for %s (live session)", len(ohlcv), interval, sym)
+        return ohlcv
+    except Exception as e:
+        logger.debug("NSE intraday today failed for %s: %s", sym, e)
+        return pd.DataFrame()
+
+
+def _yf_to_nse_sym(yf_symbol: str) -> Optional[str]:
+    """Reverse-map a Yahoo Finance symbol to its NSE India symbol.
+    e.g. '^NSEI' → 'NIFTY', 'RBLBANK.NS' → 'RBLBANK'
+    """
+    for k, v in NSE_SYMBOLS.items():
+        if v == yf_symbol:
+            return k
+    if yf_symbol.endswith(".NS"):
+        return yf_symbol[:-3]
+    return None
+
+
 def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
                               interval: str = "15m") -> pd.DataFrame:
     """
-    Yahoo Finance limits intraday (<=1h) data to ~60 days per request.
-    This function downloads in 59-day chunks and stitches them together,
-    allowing up to several years of intraday history.
+    Download intraday OHLCV. Strategy:
+      • Today's session  → NSE India website live chart (primary)
+      • Historical data  → Yahoo Finance 59-day chunks (NSE India has no historical intraday API)
+    For non-NSE symbols (commodities, foreign indices) NSE is skipped automatically.
     """
-    start = datetime.strptime(start_date, "%Y-%m-%d")
-    end   = datetime.strptime(end_date,   "%Y-%m-%d")
-    chunk_days = 59
+    start    = datetime.strptime(start_date, "%Y-%m-%d")
+    end      = datetime.strptime(end_date,   "%Y-%m-%d")
+    today_dt = datetime.now().date()
     frames: list = []
+
+    # Derive the NSE symbol so we can call the NSE web API
+    nse_sym = _yf_to_nse_sym(yf_symbol)
+
+    # ── Primary: NSE India live chart for today ──────────────────────────────
+    if end.date() >= today_dt and nse_sym and nse_sym not in COMMODITIES:
+        nse_today = get_nse_intraday_today(nse_sym, interval)
+        if not nse_today.empty:
+            frames.append(nse_today)
+
+    # ── Fallback / historical: Yahoo Finance in 59-day chunks ────────────────
+    chunk_days = 59
     cursor = start
     while cursor < end:
         chunk_end = min(cursor + timedelta(days=chunk_days), end)
+        # If today's NSE data already loaded, don't duplicate today from Yahoo
+        yf_end = chunk_end
+        if chunk_end.date() >= today_dt and frames:
+            yf_end = datetime.combine(today_dt, datetime.min.time())
+        if cursor >= yf_end:
+            cursor = chunk_end
+            continue
         try:
             df = yf.download(
                 yf_symbol,
                 start=cursor.strftime("%Y-%m-%d"),
-                end=chunk_end.strftime("%Y-%m-%d"),
+                end=yf_end.strftime("%Y-%m-%d"),
                 interval=interval,
                 progress=False,
                 auto_adjust=True,
@@ -573,7 +703,7 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
             if not df.empty:
                 frames.append(df)
         except Exception as e:
-            logger.warning("Chunk download failed %s→%s: %s", cursor.date(), chunk_end.date(), e)
+            logger.warning("Yahoo chunk failed %s→%s: %s", cursor.date(), yf_end.date(), e)
         cursor = chunk_end
 
     if not frames:
