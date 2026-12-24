@@ -282,19 +282,36 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
                         </div>
                       ) : (
                         <>
-                          <div className="grid grid-cols-3 gap-x-3 text-gray-400">
+                          {(() => {
+                            const ltp = symbolQuotes[order.symbol]
+                            const dist = ltp ? Math.abs(ltp - order.entry_price) : null
+                            const pct  = dist && ltp ? ((dist / ltp) * 100).toFixed(1) : null
+                            const isClose = dist !== null && ltp ? dist / ltp < 0.005 : false
+                            return (
+                              <div className={`flex items-center justify-between mb-1.5 px-1 py-1 rounded ${isClose ? 'bg-yellow-900/30 border border-yellow-700/40' : 'bg-gray-900/40'}`}>
+                                <span className="text-gray-400 text-xs">LTP: <span className="text-white font-semibold">{ltp ? `₹${ltp.toLocaleString('en-IN')}` : '—'}</span></span>
+                                {dist !== null && pct && (
+                                  <span className={`text-xs ${isClose ? 'text-yellow-400 font-medium' : 'text-gray-500'}`}>
+                                    {isClose ? '⚡ Near trigger' : `₹${dist.toFixed(0)} away (${pct}%)`}
+                                  </span>
+                                )}
+                              </div>
+                            )
+                          })()}
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-gray-400">
                             <span>Qty: <span className="text-white">{order.quantity}</span></span>
                             <span>Trigger: <span className="text-yellow-300">₹{order.entry_price.toLocaleString('en-IN')}</span></span>
                             <span>TGT: <span className="text-green-400">{order.target_price ? `₹${order.target_price}` : '—'}</span></span>
+                            <span>SL: <span className="text-red-400">{order.sl_price ? `₹${order.sl_price}` : '—'}</span></span>
                           </div>
-                          <p className="text-yellow-600 text-xs mt-1">
+                          <p className="text-yellow-600 text-xs mt-1.5">
                             {order.side === 'BUY'
                               ? (order.placed_at_price && order.placed_at_price < order.entry_price
-                                  ? `Executes when price rises to ₹${order.entry_price} (breakout buy)`
-                                  : `Executes when price drops to ₹${order.entry_price} (dip buy)`)
+                                  ? `Waiting for price to rise to ₹${order.entry_price}`
+                                  : `Waiting for price to drop to ₹${order.entry_price}`)
                               : (order.placed_at_price && order.placed_at_price > order.entry_price
-                                  ? `Executes when price drops to ₹${order.entry_price} (breakdown sell)`
-                                  : `Executes when price rises to ₹${order.entry_price} (rally sell)`)
+                                  ? `Waiting for price to drop to ₹${order.entry_price}`
+                                  : `Waiting for price to rise to ₹${order.entry_price}`)
                             }
                             {order.validity !== 'CNC' && ' · Auto-cancels at 3:30 PM'}
                           </p>

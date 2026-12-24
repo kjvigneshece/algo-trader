@@ -73,7 +73,7 @@ export default function AIPanel({ onTrade }: Props) {
         <div className="flex-1 bg-gray-800 rounded p-2"><span className="text-gray-500">Resistance: </span><span className="text-red-400">&#8377;{s.key_levels.resistance.toLocaleString('en-IN')}</span></div>
       </div>
 
-      {s.lenses && (
+      {s.lenses ? (
         <div>
           <div className="text-xs text-gray-500 mb-2 uppercase tracking-wide">7-Lens Analysis</div>
           <div className="space-y-1.5">
@@ -95,7 +95,11 @@ export default function AIPanel({ onTrade }: Props) {
             )}
           </div>
         </div>
-      )}
+      ) : s.reasoning ? (
+        <div className="bg-gray-800/50 rounded-lg p-3 text-xs text-gray-300 leading-relaxed">
+          {s.reasoning}
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-2 text-xs">
         {indicators?.rsi !== null && (

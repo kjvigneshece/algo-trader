@@ -14,24 +14,25 @@ async def execute_pending_orders(db, symbol: str, current_price: float) -> List[
     activated = []
     for order in r.scalars().all():
         triggered = False
-        placed = order.placed_at_price  # market price when order was created
+        placed = order.placed_at_price
         limit  = order.entry_price
 
+        # Use placed_at_price to know which direction to watch.
+        # If it's missing or zero (order placed before this column existed), fall back
+        # to current_price so we still derive the correct direction at trigger time.
+        ref = placed if (placed is not None and placed > 0) else current_price
+
         if order.side == OrderSide.BUY:
-            if placed is not None and placed < limit:
-                # Stop-buy: price was below limit, trigger when price rises TO/ABOVE limit
-                triggered = current_price >= limit
+            if ref >= limit:
+                triggered = current_price <= limit   # price was above → wait for dip
             else:
-                # Normal BUY LIMIT: price was above limit, trigger when price drops TO/BELOW limit
-                triggered = current_price <= limit
+                triggered = current_price >= limit   # price was below → wait for breakout
 
         elif order.side == OrderSide.SELL:
-            if placed is not None and placed > limit:
-                # Stop-sell: price was above limit, trigger when price drops TO/BELOW limit
-                triggered = current_price <= limit
+            if ref <= limit:
+                triggered = current_price >= limit   # price was below → wait for rally
             else:
-                # Normal SELL LIMIT: price was below limit, trigger when price rises TO/ABOVE limit
-                triggered = current_price >= limit
+                triggered = current_price <= limit   # price was above → wait for breakdown
 
         if triggered:
             order.status = OrderStatus.OPEN
