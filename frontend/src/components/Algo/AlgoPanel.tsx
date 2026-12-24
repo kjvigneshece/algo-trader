@@ -23,6 +23,8 @@ export default function AlgoPanel() {
 
   const [startError, setStartError] = useState<string | null>(null)
 
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
   const currentSession = sessions.find(s => s.symbol === symbol.toUpperCase())
   const isRunning = currentSession?.running ?? false
 
