@@ -155,6 +155,10 @@ async def _run_cycle(symbol: str, config: dict):
                         _log(symbol, f"Holding {len(existing)} position(s), signal: {direction} {confidence}%")
                         return
 
+            mode = config.get("mode", "paper")
+            if mode == "live":
+                _log(symbol, "Live execution not yet enabled — running as paper")
+
             # Place new order if confidence meets threshold
             if confidence < min_confidence:
                 _log(symbol, f"Skipped: confidence {confidence}% < threshold {min_confidence}%")
