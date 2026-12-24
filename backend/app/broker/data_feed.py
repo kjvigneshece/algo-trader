@@ -660,19 +660,30 @@ def _yf_to_nse_sym(yf_symbol: str) -> Optional[str]:
 def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
                               interval: str = "15m") -> pd.DataFrame:
     """
-    Download historical intraday OHLCV via Yahoo Finance in 59-day chunks.
-    NSE India does not provide historical intraday data via any free public API,
-    so Yahoo Finance is the only source here. Use get_nse_intraday_today() for
-    the live algo engine when you need the current session's candles.
+    Download historical intraday OHLCV.
+    Priority: Angel One (when connected, up to 200 days for 15m) → Yahoo Finance (59-day chunks).
     """
-    start = datetime.strptime(start_date, "%Y-%m-%d")
-    end   = datetime.strptime(end_date,   "%Y-%m-%d")
-    # Cap at yesterday — today's intraday is incomplete and handled separately
+    start     = datetime.strptime(start_date, "%Y-%m-%d")
+    end       = datetime.strptime(end_date,   "%Y-%m-%d")
     yesterday = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
     end = min(end, yesterday)
     if end <= start:
         return pd.DataFrame()
 
+    # ── Primary: Angel One (official NSE data, deeper history) ───────────────
+    try:
+        from app.broker.angel_one import is_connected, get_historical_chunked
+        if is_connected():
+            nse_sym = _yf_to_nse_sym(yf_symbol)
+            if nse_sym and nse_sym not in COMMODITIES:
+                df = get_historical_chunked(nse_sym, start_date, end.strftime("%Y-%m-%d"), interval)
+                if not df.empty and len(df) >= 10:
+                    logger.info("Angel One intraday: %d rows for %s", len(df), nse_sym)
+                    return df
+    except Exception as e:
+        logger.debug("Angel One intraday attempt failed: %s", e)
+
+    # ── Fallback: Yahoo Finance in 59-day chunks ──────────────────────────────
     chunk_days = 59
     frames: list = []
     cursor = start

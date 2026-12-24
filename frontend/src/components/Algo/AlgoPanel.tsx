@@ -6,22 +6,31 @@ const API = import.meta.env.VITE_API_URL || ''
 
 export default function AlgoPanel() {
   const [mode, setMode] = useState<'paper' | 'live'>('paper')
+  const [broker, setBroker] = useState<'angel_one' | 'zerodha'>('angel_one')
   const [symbol, setSymbol] = useState('NIFTY')
   const [quantity, setQuantity] = useState(1)
   const [minConfidence, setMinConfidence] = useState(65)
   const [timeframe, setTimeframe] = useState('5m')
   const [validity, setValidity] = useState<'DAY' | 'CNC' | 'auto'>('DAY')
-  const [zerodhaSymbol, setZerodhaSymbol] = useState('')
   const [sessions, setSessions] = useState<AlgoStatus[]>([])
   const [loading, setLoading] = useState(false)
+  const [startError, setStartError] = useState<string | null>(null)
 
+  // Angel One state
+  const [angelApiKey, setAngelApiKey] = useState('')
+  const [angelClientId, setAngelClientId] = useState('')
+  const [angelPassword, setAngelPassword] = useState('')
+  const [angelTotpSecret, setAngelTotpSecret] = useState('')
+  const [angelConnected, setAngelConnected] = useState(false)
+  const [angelLoading, setAngelLoading] = useState(false)
+
+  // Zerodha state
   const [apiKey, setApiKey] = useState('')
   const [apiSecret, setApiSecret] = useState('')
   const [accessToken, setAccessToken] = useState('')
+  const [zerodhaSymbol, setZerodhaSymbol] = useState('')
   const [zerodhaConnected, setZerodhaConnected] = useState(false)
   const [zerodhaLoading, setZerodhaLoading] = useState(false)
-
-  const [startError, setStartError] = useState<string | null>(null)
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -36,6 +45,14 @@ export default function AlgoPanel() {
     } catch { /* ignore */ }
   }
 
+  async function fetchAngelStatus() {
+    try {
+      const r = await fetch(`${API}/api/algo/angelone/status`)
+      const data = await r.json()
+      setAngelConnected(data.connected ?? false)
+    } catch { /* ignore */ }
+  }
+
   async function fetchZerodhaStatus() {
     try {
       const r = await fetch(`${API}/api/algo/zerodha/status`)
@@ -46,6 +63,7 @@ export default function AlgoPanel() {
 
   useEffect(() => {
     fetchStatus()
+    fetchAngelStatus()
     fetchZerodhaStatus()
   }, [])
 
@@ -64,11 +82,12 @@ export default function AlgoPanel() {
       const config: AlgoConfig = {
         symbol: symbol.toUpperCase(),
         mode,
+        broker: mode === 'live' ? broker : 'paper',
         interval: timeframe,
         quantity,
         min_confidence: minConfidence,
         validity,
-        zerodha_symbol: zerodhaSymbol || undefined,
+        zerodha_symbol: mode === 'live' && broker === 'zerodha' ? zerodhaSymbol || undefined : undefined,
       }
       const r = await fetch(`${API}/api/algo/start`, {
         method: 'POST',
@@ -95,6 +114,27 @@ export default function AlgoPanel() {
       if (pollRef.current) clearInterval(pollRef.current)
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleAngelOneConnect() {
+    setAngelLoading(true)
+    try {
+      const r = await fetch(`${API}/api/algo/angelone/connect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          api_key: angelApiKey,
+          client_id: angelClientId,
+          password: angelPassword,
+          totp_secret: angelTotpSecret,
+        }),
+      })
+      const data = await r.json()
+      setAngelConnected(data.success ?? false)
+      if (!data.success && data.error) setStartError(data.error)
+    } finally {
+      setAngelLoading(false)
     }
   }
 
@@ -128,7 +168,7 @@ export default function AlgoPanel() {
         <span className="ml-auto text-gray-500 text-xs">AI-driven auto orders</span>
       </div>
 
-      {/* Paper / Live toggle */}
+      {/* Broker tabs: Paper / Angel One / Zerodha */}
       <div className="flex gap-1 bg-gray-800 rounded-lg p-1">
         <button
           onClick={() => setMode('paper')}
@@ -137,18 +177,32 @@ export default function AlgoPanel() {
           Paper
         </button>
         <button
-          onClick={() => setMode('live')}
-          className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-colors ${mode === 'live' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-300'}`}
+          onClick={() => { setMode('live'); setBroker('angel_one') }}
+          className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-colors ${mode === 'live' && broker === 'angel_one' ? 'bg-orange-600 text-white' : 'text-gray-500 hover:text-gray-300'}`}
         >
-          Live (Zerodha)
+          Angel One
+        </button>
+        <button
+          onClick={() => { setMode('live'); setBroker('zerodha') }}
+          className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-colors ${mode === 'live' && broker === 'zerodha' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-300'}`}
+        >
+          Zerodha
         </button>
       </div>
 
-      {/* Live mode notice */}
-      {mode === 'live' && (
+      {/* Angel One not connected notice */}
+      {mode === 'live' && broker === 'angel_one' && !angelConnected && (
         <div className="flex items-start gap-2 bg-yellow-900/30 border border-yellow-700/40 rounded-lg px-2.5 py-2 text-yellow-300 text-xs">
           <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-          <span>Live execution coming soon. Configure your Zerodha credentials below to save them for when it's ready. Orders will run as paper until live is enabled.</span>
+          <span>Connect Angel One below to enable live order execution. Orders run as paper until connected.</span>
+        </div>
+      )}
+
+      {/* Zerodha coming soon notice */}
+      {mode === 'live' && broker === 'zerodha' && (
+        <div className="flex items-start gap-2 bg-yellow-900/30 border border-yellow-700/40 rounded-lg px-2.5 py-2 text-yellow-300 text-xs">
+          <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          <span>Zerodha live execution coming soon. Configure credentials below. Orders run as paper until enabled.</span>
         </div>
       )}
 
@@ -216,7 +270,7 @@ export default function AlgoPanel() {
           />
         </div>
 
-        {mode === 'live' && (
+        {mode === 'live' && broker === 'zerodha' && (
           <div>
             <label className="text-gray-500 block mb-0.5">Zerodha Tradingsymbol (optional)</label>
             <input
@@ -230,7 +284,7 @@ export default function AlgoPanel() {
         )}
       </div>
 
-      {/* Market closed error */}
+      {/* Error banner */}
       {startError && (
         <div className="flex items-start gap-2 bg-red-900/30 border border-red-700/40 rounded-lg px-2.5 py-2 text-red-300 text-xs">
           <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
@@ -264,7 +318,6 @@ export default function AlgoPanel() {
             <span className="text-gray-500">mode: <span className="text-white">{currentSession.mode}</span></span>
             <span className="text-gray-600">{currentSession.interval} · {currentSession.validity}</span>
           </div>
-
           {currentSession.last_signal && (
             <div className="text-gray-400">
               <span className="text-gray-500">Last signal: </span>
@@ -275,7 +328,6 @@ export default function AlgoPanel() {
               <span className="text-gray-600 ml-1">@ {currentSession.last_signal.time}</span>
             </div>
           )}
-
           {currentSession.last_order && (
             <div className="text-gray-400">
               <span className="text-gray-500">Last order: </span>
@@ -286,7 +338,6 @@ export default function AlgoPanel() {
               <span className="text-gray-600 ml-1">({currentSession.last_order.mode}) {currentSession.last_order.time}</span>
             </div>
           )}
-
           {currentSession.log.length > 0 && (
             <div className="bg-gray-900 rounded p-1.5 max-h-32 overflow-y-auto">
               {[...currentSession.log].reverse().map((line, i) => (
@@ -318,8 +369,58 @@ export default function AlgoPanel() {
         </div>
       )}
 
-      {/* Zerodha connection form */}
-      {mode === 'live' && (
+      {/* Angel One credential form */}
+      {mode === 'live' && broker === 'angel_one' && (
+        <div className="bg-gray-800 rounded-lg p-2.5 space-y-2 border border-orange-900/40">
+          <div className="flex items-center gap-2">
+            {angelConnected
+              ? <><Wifi className="w-3.5 h-3.5 text-green-400" /><span className="text-green-400 font-medium">Angel One Connected</span></>
+              : <><WifiOff className="w-3.5 h-3.5 text-red-400" /><span className="text-red-400 font-medium">Not Connected</span></>
+            }
+          </div>
+          <input
+            type="text"
+            value={angelApiKey}
+            onChange={e => setAngelApiKey(e.target.value)}
+            className="w-full bg-gray-700 rounded px-2 py-1 text-white"
+            placeholder="API Key"
+          />
+          <input
+            type="text"
+            value={angelClientId}
+            onChange={e => setAngelClientId(e.target.value)}
+            className="w-full bg-gray-700 rounded px-2 py-1 text-white"
+            placeholder="Client ID (login ID)"
+          />
+          <input
+            type="password"
+            value={angelPassword}
+            onChange={e => setAngelPassword(e.target.value)}
+            className="w-full bg-gray-700 rounded px-2 py-1 text-white"
+            placeholder="MPIN / Password"
+          />
+          <input
+            type="password"
+            value={angelTotpSecret}
+            onChange={e => setAngelTotpSecret(e.target.value)}
+            className="w-full bg-gray-700 rounded px-2 py-1 text-white font-mono"
+            placeholder="TOTP Secret (base32)"
+          />
+          <p className="text-gray-500 text-xs">
+            Get API key at smartapi.angelbroking.com. TOTP secret is the base32 key shown when setting up your authenticator app.
+          </p>
+          <button
+            onClick={handleAngelOneConnect}
+            disabled={angelLoading || !angelApiKey || !angelClientId}
+            className="w-full py-1.5 bg-orange-700 hover:bg-orange-600 rounded text-xs font-medium disabled:opacity-50"
+          >
+            {angelLoading ? 'Connecting...' : 'Connect Angel One'}
+          </button>
+        </div>
+      )}
+
+      {/* Zerodha credential form */}
+      {mode === 'live' && broker === 'zerodha' && (
         <div className="bg-gray-800 rounded-lg p-2.5 space-y-2 border border-blue-900/40">
           <div className="flex items-center gap-2">
             {zerodhaConnected

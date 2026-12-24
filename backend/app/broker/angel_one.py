@@ -1,0 +1,232 @@
+import logging
+from datetime import datetime, timedelta
+from typing import Optional
+
+import pandas as pd
+
+logger = logging.getLogger(__name__)
+
+try:
+    import pyotp
+    from SmartApi import SmartConnect
+    _AVAILABLE = True
+except ImportError:
+    _AVAILABLE = False
+    logger.warning("smartapi-python or pyotp not installed. Angel One disabled.")
+
+_creds: dict = {"api_key": None, "client_id": None, "password": None, "totp_secret": None}
+_session: dict = {"auth_token": None, "feed_token": None, "connected_at": None}
+_sc = None  # SmartConnect instance
+
+ANGEL_INTERVAL_MAP = {
+    "1m": "ONE_MINUTE", "3m": "THREE_MINUTE", "5m": "FIVE_MINUTE",
+    "10m": "TEN_MINUTE", "15m": "FIFTEEN_MINUTE", "30m": "THIRTY_MINUTE",
+    "1h": "ONE_HOUR", "1d": "ONE_DAY",
+}
+
+# Hardcoded tokens for NSE indices
+NSE_INDEX_TOKENS = {
+    "NIFTY":      ("99926000", "NSE"),
+    "BANKNIFTY":  ("99926009", "NSE"),
+    "FINNIFTY":   ("99926037", "NSE"),
+    "MIDCPNIFTY": ("99926044", "NSE"),
+    "SENSEX":     ("1",        "BSE"),
+}
+
+# Scrip master cache: NSE symbol → (token, exchange)
+_scrip_cache: dict = {}
+_scrip_cache_date: str = ""
+
+
+def configure(api_key: str, client_id: str, password: str, totp_secret: str):
+    _creds.update({"api_key": api_key, "client_id": client_id,
+                   "password": password, "totp_secret": totp_secret})
+
+
+def is_connected() -> bool:
+    return bool(_session.get("auth_token"))
+
+
+def connect() -> dict:
+    global _sc
+    if not _AVAILABLE:
+        return {"success": False, "error": "smartapi-python / pyotp not installed on server"}
+    if not all(_creds.values()):
+        return {"success": False, "error": "Credentials not fully configured"}
+    try:
+        totp_code = pyotp.TOTP(_creds["totp_secret"]).now()
+        sc = SmartConnect(api_key=_creds["api_key"])
+        data = sc.generateSession(_creds["client_id"], _creds["password"], totp_code)
+        if not data.get("status"):
+            return {"success": False, "error": data.get("message", "Login failed")}
+        _session["auth_token"] = data["data"]["jwtToken"]
+        _session["feed_token"] = sc.getfeedToken()
+        _session["connected_at"] = datetime.now().isoformat()
+        _sc = sc
+        logger.info("Angel One connected for %s", _creds["client_id"])
+        return {"success": True, "client_id": _creds["client_id"],
+                "connected_at": _session["connected_at"]}
+    except Exception as e:
+        logger.error("Angel One connect error: %s", e)
+        return {"success": False, "error": str(e)}
+
+
+def disconnect():
+    global _sc
+    try:
+        if _sc:
+            _sc.terminateSession(_creds.get("client_id", ""))
+    except Exception:
+        pass
+    _session.update({"auth_token": None, "feed_token": None, "connected_at": None})
+    _sc = None
+
+
+def get_status() -> dict:
+    return {
+        "connected": is_connected(),
+        "client_id": _creds.get("client_id"),
+        "connected_at": _session.get("connected_at"),
+        "available": _AVAILABLE,
+    }
+
+
+def _get_sc():
+    global _sc
+    if not is_connected():
+        connect()
+    return _sc
+
+
+def _load_scrip_cache():
+    global _scrip_cache, _scrip_cache_date
+    today = datetime.now().strftime("%Y-%m-%d")
+    if _scrip_cache_date == today and _scrip_cache:
+        return
+    try:
+        import httpx
+        url = "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json"
+        with httpx.Client(timeout=30) as c:
+            r = c.get(url)
+            r.raise_for_status()
+            data = r.json()
+        for item in data:
+            sym = item.get("symbol", "")
+            if item.get("exch_seg") == "NSE" and sym.endswith("-EQ"):
+                _scrip_cache[sym[:-3]] = (item["token"], "NSE")
+        _scrip_cache_date = today
+        logger.info("Angel One scrip master loaded: %d NSE equity symbols", len(_scrip_cache))
+    except Exception as e:
+        logger.warning("Angel One scrip master load failed: %s", e)
+
+
+def get_symbol_token(symbol: str) -> Optional[tuple]:
+    sym = symbol.upper()
+    if sym in NSE_INDEX_TOKENS:
+        return NSE_INDEX_TOKENS[sym]
+    _load_scrip_cache()
+    return _scrip_cache.get(sym)
+
+
+def get_historical_candles(symbol: str, interval: str,
+                            from_date: str, to_date: str) -> pd.DataFrame:
+    """
+    Fetch historical OHLCV candles from Angel One.
+    from_date / to_date: "YYYY-MM-DD HH:MM"
+    Limits: 15m → 200 days, 5m → 100 days, 1d → unlimited.
+    """
+    token_info = get_symbol_token(symbol)
+    if not token_info:
+        logger.warning("Angel One: no token for %s", symbol)
+        return pd.DataFrame()
+    symboltoken, exchange = token_info
+    angel_interval = ANGEL_INTERVAL_MAP.get(interval, "FIFTEEN_MINUTE")
+    sc = _get_sc()
+    if not sc:
+        return pd.DataFrame()
+    try:
+        resp = sc.getCandleData({
+            "exchange": exchange,
+            "symboltoken": symboltoken,
+            "interval": angel_interval,
+            "fromdate": from_date,
+            "todate": to_date,
+        })
+        if not resp.get("status") or not resp.get("data"):
+            logger.warning("Angel One getCandleData empty for %s: %s", symbol, resp.get("message"))
+            return pd.DataFrame()
+        df = pd.DataFrame(resp["data"], columns=["Datetime", "Open", "High", "Low", "Close", "Volume"])
+        df["Datetime"] = pd.to_datetime(df["Datetime"])
+        df = df.set_index("Datetime")
+        logger.info("Angel One: %d %s candles for %s", len(df), interval, symbol)
+        return df
+    except Exception as e:
+        logger.warning("Angel One historical error for %s: %s", symbol, e)
+        return pd.DataFrame()
+
+
+def get_historical_chunked(symbol: str, start_date: str, end_date: str,
+                            interval: str = "15m") -> pd.DataFrame:
+    """Download Angel One candles in chunks per interval limits."""
+    if not is_connected():
+        return pd.DataFrame()
+    limit_days = {
+        "1m": 30, "3m": 60, "5m": 100, "10m": 100,
+        "15m": 200, "30m": 200, "1h": 400, "1d": 3650,
+    }
+    chunk = limit_days.get(interval, 60)
+    start = datetime.strptime(start_date, "%Y-%m-%d")
+    end   = datetime.strptime(end_date,   "%Y-%m-%d")
+    frames: list = []
+    cursor = start
+    while cursor < end:
+        chunk_end = min(cursor + timedelta(days=chunk), end)
+        df = get_historical_candles(
+            symbol, interval,
+            cursor.strftime("%Y-%m-%d 09:15"),
+            chunk_end.strftime("%Y-%m-%d 15:30"),
+        )
+        if not df.empty:
+            frames.append(df)
+        cursor = chunk_end
+    if not frames:
+        return pd.DataFrame()
+    combined = pd.concat(frames)
+    combined = combined[~combined.index.duplicated(keep="first")]
+    combined.sort_index(inplace=True)
+    return combined
+
+
+def place_order(symbol: str, transaction_type: str, quantity: int,
+                order_type: str = "MARKET", price: float = 0,
+                product_type: str = "INTRADAY") -> dict:
+    """Place a live order via Angel One. Returns {"success": True, "order_id": ...}."""
+    token_info = get_symbol_token(symbol)
+    if not token_info:
+        return {"success": False, "error": f"No Angel One token for {symbol}"}
+    symboltoken, exchange = token_info
+    is_index = symbol.upper() in NSE_INDEX_TOKENS
+    trading_symbol = symbol.upper() if is_index else f"{symbol.upper()}-EQ"
+    sc = _get_sc()
+    if not sc:
+        return {"success": False, "error": "Not connected to Angel One"}
+    try:
+        order_id = sc.placeOrder({
+            "variety": "NORMAL",
+            "tradingsymbol": trading_symbol,
+            "symboltoken": symboltoken,
+            "transactiontype": transaction_type.upper(),
+            "exchange": exchange,
+            "ordertype": order_type,
+            "producttype": product_type,
+            "duration": "DAY",
+            "price": str(price),
+            "squareoff": "0",
+            "stoploss": "0",
+            "quantity": str(quantity),
+        })
+        logger.info("Angel One order: %s %s x%d → %s", transaction_type, symbol, quantity, order_id)
+        return {"success": True, "order_id": order_id}
+    except Exception as e:
+        logger.error("Angel One place_order error: %s", e)
+        return {"success": False, "error": str(e)}

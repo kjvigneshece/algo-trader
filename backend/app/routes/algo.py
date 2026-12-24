@@ -8,11 +8,13 @@ router = APIRouter(prefix="/api/algo", tags=["algo"])
 class AlgoStartRequest(BaseModel):
     symbol: str
     mode: str = "paper"
+    broker: str = "paper"  # "paper", "angel_one", "zerodha"
     interval: str = "5m"
     quantity: int = 1
     min_confidence: int = 65
     validity: str = "DAY"
     zerodha_symbol: Optional[str] = None
+    angel_one_symbol: Optional[str] = None
 
 
 class ZerodhaConnectRequest(BaseModel):
@@ -74,3 +76,32 @@ async def zerodha_callback(req: ZerodhaCallbackRequest):
 async def zerodha_status():
     from app.trading.zerodha import get_status
     return get_status()
+
+
+# ── Angel One routes ──────────────────────────────────────────────────────────
+
+class AngelOneConnectRequest(BaseModel):
+    api_key: str
+    client_id: str
+    password: str
+    totp_secret: str
+
+
+@router.post("/angelone/connect")
+async def angelone_connect(req: AngelOneConnectRequest):
+    from app.broker.angel_one import configure, connect
+    configure(req.api_key, req.client_id, req.password, req.totp_secret)
+    return connect()
+
+
+@router.get("/angelone/status")
+async def angelone_status():
+    from app.broker.angel_one import get_status
+    return get_status()
+
+
+@router.post("/angelone/disconnect")
+async def angelone_disconnect():
+    from app.broker.angel_one import disconnect
+    disconnect()
+    return {"disconnected": True}

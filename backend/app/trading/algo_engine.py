@@ -155,9 +155,8 @@ async def _run_cycle(symbol: str, config: dict):
                         _log(symbol, f"Holding {len(existing)} position(s), signal: {direction} {confidence}%")
                         return
 
-            mode = config.get("mode", "paper")
-            if mode == "live":
-                _log(symbol, "Live execution not yet enabled — running as paper")
+            mode   = config.get("mode", "paper")
+            broker = config.get("broker", "paper")
 
             # Place new order if confidence meets threshold
             if confidence < min_confidence:
@@ -175,6 +174,30 @@ async def _run_cycle(symbol: str, config: dict):
                 validity = validity_cfg
 
             side = "BUY" if direction == "CE" else "SELL"
+
+            # Live execution via Angel One
+            if mode == "live" and broker == "angel_one":
+                from app.broker.angel_one import is_connected as ao_connected, place_order as ao_place
+                if ao_connected():
+                    ao_result = ao_place(
+                        symbol=symbol,
+                        transaction_type=side,
+                        quantity=config.get("quantity", 1),
+                        product_type="INTRADAY",
+                    )
+                    if ao_result.get("success"):
+                        _sessions[symbol]["last_order"] = {
+                            "direction": direction,
+                            "entry": price,
+                            "time": datetime.now(IST).strftime("%H:%M:%S"),
+                            "mode": "live-angelone",
+                        }
+                        _log(symbol, f"[LIVE-ANGELONE] {side} {quantity}x {symbol} @ {price} order_id={ao_result.get('order_id')}")
+                        return
+                    else:
+                        _log(symbol, f"[ANGELONE-ERROR] {ao_result.get('error')} — falling back to paper")
+                else:
+                    _log(symbol, "[ANGELONE] Not connected — running as paper")
             result = await place_order(
                 db, symbol, direction, side, quantity,
                 entry, target, sl,
@@ -260,7 +283,8 @@ def get_all_status() -> list:
         cfg = s.get("config", {})
         result.append({
             "symbol": sym,
-            "mode": "paper",
+            "mode": cfg.get("mode", "paper"),
+            "broker": cfg.get("broker", "paper"),
             "running": running,
             "interval": cfg.get("interval", "5m"),
             "quantity": cfg.get("quantity", 1),
