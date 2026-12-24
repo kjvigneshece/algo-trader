@@ -35,6 +35,7 @@ function toDateStr(d: Date) {
 }
 const TODAY = toDateStr(new Date())
 const YEAR_AGO = toDateStr(new Date(new Date().setFullYear(new Date().getFullYear() - 1)))
+const DAYS60_AGO = toDateStr(new Date(Date.now() - 60 * 24 * 60 * 60 * 1000))
 
 const EXAMPLES = [
   'Buy when RSI drops below 35 and price is above VWAP. Sell when RSI goes above 65.',
@@ -99,6 +100,17 @@ function BuiltinTab() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
+  // ORB always needs 15m data limited to ~60 days
+  const isOrb = form.strategy === 'orb_15min'
+
+  function handleStrategyChange(strategy: string) {
+    setForm(f => ({
+      ...f,
+      strategy,
+      ...(strategy === 'orb_15min' ? { start_date: DAYS60_AGO, interval: '15m' } : {}),
+    }))
+  }
+
   const run = async () => {
     setLoading(true); setError('')
     try {
@@ -120,11 +132,17 @@ function BuiltinTab() {
             <label className="text-gray-500 text-xs mb-1 block">{label}</label>
             <select className="w-full bg-gray-800 rounded-lg p-2 border border-gray-700 text-sm"
               value={(form as any)[key]}
-              onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}>
+              onChange={e => key === 'strategy' ? handleStrategyChange(e.target.value) : setForm(f => ({ ...f, [key]: e.target.value }))}>
               {opts.map((o: any) => <option key={o.v} value={o.v}>{o.l}</option>)}
             </select>
           </div>
         ))}
+
+        {isOrb && (
+          <div className="col-span-2 md:col-span-3 bg-blue-900/20 border border-blue-700/40 rounded-lg px-3 py-2 text-xs text-blue-300">
+            ORB uses 15-min data. Yahoo Finance only stores ~60 days of intraday history, so the date range has been set to last 60 days. For longer history, a broker API (Zerodha/Upstox) is required.
+          </div>
+        )}
         <div>
           <label className="text-gray-500 text-xs mb-1 block">Start Date</label>
           <input type="date" className="w-full bg-gray-800 rounded-lg p-2 border border-gray-700 text-sm"
