@@ -13,14 +13,12 @@ ALLOWED_KEYS = {
     "cfg_angel_client_id",
     "cfg_angel_password",
     "cfg_angel_totp_secret",
-    "cfg_zerodha_api_key",
-    "cfg_zerodha_api_secret",
     "cfg_default_symbol",
     "cfg_default_qty",
     "cfg_default_interval",
     "cfg_default_confidence",
     "cfg_groq_api_key",
-    # cfg_backend_url is intentionally excluded — it is device-specific (Cloudflare tunnel)
+    "cfg_groq_model",
 }
 
 class SettingsPayload(BaseModel):

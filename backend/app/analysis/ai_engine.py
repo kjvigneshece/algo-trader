@@ -1,32 +1,32 @@
 import json
 import logging
-import os
 import re
+import sqlite3
 import time
 from typing import Optional
 
-from app.config import settings
-
 logger = logging.getLogger(__name__)
 
-# Read key: prefer pydantic-settings, fall back to os.environ directly
-_GROQ_KEY: str = settings.groq_api_key or os.environ.get("GROQ_API_KEY", "") or ""
-
-# Log key status at import time - visible in Render startup logs
-if _GROQ_KEY:
-    logger.info("GROQ_API_KEY loaded (starts: %s...)", _GROQ_KEY[:8])
-else:
-    logger.warning("GROQ_API_KEY is NOT set - AI analysis will use rule-based fallback")
-
-# Primary model: accurate. Fallback: fast, higher rate-limit headroom.
-_MODEL_PRIMARY  = os.getenv("GROQ_MODEL",          "openai/gpt-oss-120b")
-_MODEL_FALLBACK = os.getenv("GROQ_MODEL_FALLBACK",  "qwen/qwen3.8-27b")
-
 _CACHE: dict = {}
-_CACHE_TTL = 600          # 10 min - reduce unnecessary API calls
+_CACHE_TTL = 600
 
 # Per-model block timers - a 429 on one model still lets the other try
 _model_blocked: dict[str, float] = {}
+
+_DB_PATH = "algo_trader.db"
+
+_DEFAULT_MODEL          = "openai/gpt-oss-120b"
+_DEFAULT_MODEL_FALLBACK = "qwen/qwen3.8-27b"
+
+def _get_app_setting(key: str) -> str:
+    """Read a setting from app_settings table (sync sqlite3 — safe from non-async context)."""
+    try:
+        con = sqlite3.connect(_DB_PATH)
+        row = con.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+        con.close()
+        return row[0] if row else ""
+    except Exception:
+        return ""
 
 SYSTEM_PROMPT = """You are an elite Indian options trader and market analyst specialising in NSE/BSE markets.
 For every analysis you simultaneously apply SEVEN lenses and synthesise them into ONE recommendation:
@@ -191,8 +191,13 @@ def analyze_with_groq(
     trend_context: Optional[dict] = None,
     mode: str = "standard",
 ) -> dict:
-    if not _GROQ_KEY:
-        logger.warning("GROQ_API_KEY not set - using rule-based fallback")
+    # Read credentials and model exclusively from app_settings (Settings page)
+    groq_key     = _get_app_setting("cfg_groq_api_key")
+    model_choice = _get_app_setting("cfg_groq_model") or _DEFAULT_MODEL
+    fallback_model = _DEFAULT_MODEL_FALLBACK
+
+    if not groq_key:
+        logger.warning("GROQ_API_KEY not configured in Settings — using rule-based fallback")
         return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
     key = _cache_key(symbol, interval, candles)
@@ -219,13 +224,13 @@ def analyze_with_groq(
 
     try:
         from groq import Groq
-        client = Groq(api_key=_GROQ_KEY)
+        client = Groq(api_key=groq_key)
     except Exception as e:
         logger.error("Groq client init failed: %s", e)
         return _rule_based(symbol, current_price, indicators, patterns, trend_context)
 
-    # Try primary model, then fallback - each has its own block timer
-    for model in [_MODEL_PRIMARY, _MODEL_FALLBACK]:
+    # Try chosen model, then fallback - each has its own block timer
+    for model in [model_choice, fallback_model]:
         blocked = _model_blocked.get(model, 0)
         if time.time() < blocked:
             logger.info("Model %s blocked for %.0fs more - skipping", model, blocked - time.time())
@@ -270,24 +275,24 @@ def analyze_with_groq(
 
 
 def groq_status() -> dict:
-    """Return current Groq configuration and block state for the health endpoint."""
-    now = time.time()
+    """Return current Groq configuration state for the health endpoint."""
+    key   = _get_app_setting("cfg_groq_api_key")
+    model = _get_app_setting("cfg_groq_model") or _DEFAULT_MODEL
+    now   = time.time()
     return {
-        "api_key_configured": bool(_GROQ_KEY),
-        "api_key_source": "settings" if settings.groq_api_key else ("os.environ" if os.environ.get("GROQ_API_KEY") else "MISSING"),
-        "api_key_hint": (_GROQ_KEY[:8] + "...") if _GROQ_KEY else None,
-        "primary_model":  _MODEL_PRIMARY,
-        "fallback_model": _MODEL_FALLBACK,
+        "api_key_configured": bool(key),
+        "api_key_hint": (key[:8] + "...") if key else None,
+        "model": model,
+        "fallback_model": _DEFAULT_MODEL_FALLBACK,
         "models": {
             m: {
                 "blocked": now < _model_blocked.get(m, 0),
                 "unblocked_in_s": max(0, round(_model_blocked.get(m, 0) - now, 1)),
             }
-            for m in [_MODEL_PRIMARY, _MODEL_FALLBACK]
+            for m in [model, _DEFAULT_MODEL_FALLBACK]
         },
         "cache_entries": len(_CACHE),
     }
-
 
 
 def _rule_based(

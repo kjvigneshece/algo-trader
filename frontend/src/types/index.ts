@@ -63,9 +63,9 @@ export interface BacktestResult {
   trades: Array<{ type: string; price: number; date: string; exit?: number; pnl?: number }>
 }
 export interface AlgoConfig {
-  symbol: string; mode: 'paper' | 'live'; broker?: 'paper' | 'angel_one' | 'zerodha';
+  symbol: string; mode: 'paper' | 'live'; broker?: 'paper' | 'angel_one';
   interval: string; quantity: number; min_confidence: number
-  validity: 'DAY' | 'CNC' | 'auto'; zerodha_symbol?: string
+  validity: 'DAY' | 'CNC' | 'auto'
 }
 export interface AlgoStatus {
   symbol: string; mode: string; running: boolean; interval: string

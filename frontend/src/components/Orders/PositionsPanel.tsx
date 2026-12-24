@@ -98,10 +98,10 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
       style={!isSidebar ? { height: '300px' } : undefined}
     >
       {/* Tab bar */}
-      <div className="flex items-center px-2 pt-1 shrink-0 border-b border-gray-800">
+      <div className="flex items-center px-2 pt-1 shrink-0 border-b border-gray-800 overflow-x-auto">
         {TABS.map(t => (
           <button key={t.key} onClick={() => setTab(t.key)}
-            className={`flex items-center gap-1 px-2 py-1.5 text-xs font-medium border-b-2 transition-colors ${
+            className={`flex items-center gap-1 px-2 py-1.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap flex-shrink-0 ${
               tab === t.key
                 ? 'text-blue-400 border-blue-500'
                 : 'text-gray-500 border-transparent hover:text-gray-300'

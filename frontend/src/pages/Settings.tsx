@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Server, Zap, KeyRound, Settings2, Check, Wifi, WifiOff, Eye, EyeOff, AlertCircle } from 'lucide-react'
+import { Server, Zap, Settings2, Check, Wifi, WifiOff, Eye, EyeOff, AlertCircle, Brain } from 'lucide-react'
 import { get, loadFromServer, saveToServer } from '../lib/settings'
 import { getApi, setCustomApi } from '../lib/api'
 
@@ -80,10 +80,10 @@ export default function SettingsPage() {
   const [angelError, setAngelError] = useState('')
   const [angelSaved, setAngelSaved] = useState(false)
 
-  // Zerodha
-  const [zerodhaKey, setZerodhaKey] = useState('')
-  const [zerodhaSecret, setZerodhaSecret] = useState('')
-  const [zerodhaSaved, setZerodhaSaved] = useState(false)
+  // Groq
+  const [groqKey, setGroqKey] = useState('')
+  const [groqModel, setGroqModel] = useState('')
+  const [groqSaved, setGroqSaved] = useState(false)
 
   // Defaults
   const [defSymbol, setDefSymbol] = useState('')
@@ -92,32 +92,21 @@ export default function SettingsPage() {
   const [defSaved, setDefSaved] = useState(false)
 
   useEffect(() => {
-    // Load from localStorage immediately (fast), then sync from server
-    setBackendUrl(get('BACKEND_URL'))
-    setAngelApiKey(get('ANGEL_API_KEY'))
-    setAngelClientId(get('ANGEL_CLIENT_ID'))
-    setAngelPassword(get('ANGEL_PASSWORD'))
-    setAngelTotpSecret(get('ANGEL_TOTP_SECRET'))
-    setZerodhaKey(get('ZERODHA_API_KEY'))
-    setZerodhaSecret(get('ZERODHA_API_SECRET'))
-    setDefSymbol(get('DEFAULT_SYMBOL') || 'NIFTY')
-    setDefQty(get('DEFAULT_QTY') || '1')
-    setDefInterval(get('DEFAULT_INTERVAL') || '5m')
-    fetchAngelStatus()
-
-    // Then pull from server (overwrites stale cache with latest)
-    loadFromServer().then(() => {
+    const fill = () => {
       setBackendUrl(get('BACKEND_URL'))
       setAngelApiKey(get('ANGEL_API_KEY'))
       setAngelClientId(get('ANGEL_CLIENT_ID'))
       setAngelPassword(get('ANGEL_PASSWORD'))
       setAngelTotpSecret(get('ANGEL_TOTP_SECRET'))
-      setZerodhaKey(get('ZERODHA_API_KEY'))
-      setZerodhaSecret(get('ZERODHA_API_SECRET'))
+      setGroqKey(get('GROQ_API_KEY'))
+      setGroqModel(get('GROQ_MODEL') || 'openai/gpt-oss-120b')
       setDefSymbol(get('DEFAULT_SYMBOL') || 'NIFTY')
       setDefQty(get('DEFAULT_QTY') || '1')
       setDefInterval(get('DEFAULT_INTERVAL') || '5m')
-    })
+    }
+    fill()
+    fetchAngelStatus()
+    loadFromServer().then(fill)
   }, [])
 
   async function fetchAngelStatus() {
@@ -143,7 +132,6 @@ export default function SettingsPage() {
 
   function saveBackend() {
     setCustomApi(backendUrl)
-    // Backend URL is device-specific (Cloudflare tunnel changes each run), so keep in localStorage only
     if (backendUrl.trim()) localStorage.setItem('algo_custom_api_url', backendUrl.trim())
     else localStorage.removeItem('algo_custom_api_url')
     setBackendSaved(true)
@@ -200,10 +188,10 @@ export default function SettingsPage() {
     setAngelConnected(false)
   }
 
-  function saveZerodha() {
-    saveToServer({ ZERODHA_API_KEY: zerodhaKey, ZERODHA_API_SECRET: zerodhaSecret })
-    setZerodhaSaved(true)
-    setTimeout(() => setZerodhaSaved(false), 2000)
+  function saveGroq() {
+    saveToServer({ GROQ_API_KEY: groqKey, GROQ_MODEL: groqModel })
+    setGroqSaved(true)
+    setTimeout(() => setGroqSaved(false), 2000)
   }
 
   function saveDefaults() {
@@ -235,8 +223,8 @@ export default function SettingsPage() {
         <p className="text-xs text-gray-600">
           Run on laptop: <code className="text-gray-500 bg-gray-800 px-1 rounded">cloudflared tunnel --url http://localhost:8000</code>
         </p>
-        {backendStatus === 'ok'   && <p className="text-xs text-green-400 flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Reachable</p>}
-        {backendStatus === 'fail' && <p className="text-xs text-red-400">Could not reach that URL</p>}
+        {backendStatus === 'ok'       && <p className="text-xs text-green-400 flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Reachable</p>}
+        {backendStatus === 'fail'     && <p className="text-xs text-red-400">Could not reach that URL</p>}
         {backendStatus === 'checking' && <p className="text-xs text-yellow-400">Testing…</p>}
         <div className="flex gap-2">
           <button onClick={testBackend} disabled={!backendUrl.trim()} className="px-4 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-xs font-medium disabled:opacity-40">Test</button>
@@ -266,7 +254,7 @@ export default function SettingsPage() {
           onChange={setAngelTotpSecret}
           placeholder="Base32 key shown during TOTP setup"
           type="password"
-          hint="Enable TOTP in Angel One app → Profile → Security → TOTP Setup — save the Base32 key shown."
+          hint="Angel One app → Profile → Security → TOTP Setup — save the Base32 key shown."
         />
         {angelError && (
           <div className="flex items-start gap-1.5 text-red-400 text-xs">
@@ -287,14 +275,37 @@ export default function SettingsPage() {
             </button>
           )}
         </div>
+        {angelSaved && <p className="text-xs text-green-400 flex items-center gap-1"><Check className="w-3 h-3" /> Credentials saved</p>}
       </Section>
 
-      {/* ── Zerodha ────────────────────────────────────────── */}
-      <Section icon={<KeyRound className="w-4 h-4 text-blue-400" />} title="Zerodha — Kite Connect">
-        <p className="text-xs text-gray-500">Future support. Save credentials here for when live Zerodha trading is enabled.</p>
-        <Field label="API Key" value={zerodhaKey} onChange={setZerodhaKey} placeholder="From kite.trade/apps" />
-        <Field label="API Secret" value={zerodhaSecret} onChange={setZerodhaSecret} placeholder="API Secret" type="password" />
-        <SaveBtn onClick={saveZerodha} saved={zerodhaSaved} />
+      {/* ── Groq AI ────────────────────────────────────────── */}
+      <Section icon={<Brain className="w-4 h-4 text-purple-400" />} title="Groq AI — Market Analysis">
+        <p className="text-xs text-gray-500">
+          Used for AI-powered trade signals. Get a free key at console.groq.com.
+        </p>
+        <Field
+          label="Groq API Key"
+          value={groqKey}
+          onChange={setGroqKey}
+          placeholder="gsk_..."
+          type="password"
+          hint="Free tier is enough. Stored on server, not in git."
+        />
+        <div>
+          <label className="text-xs text-gray-400 block mb-1">Model</label>
+          <select
+            value={groqModel}
+            onChange={e => setGroqModel(e.target.value)}
+            className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+          >
+            <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (default — accurate)</option>
+            <option value="qwen/qwen3.8-27b">qwen/qwen3.8-27b (fast)</option>
+            <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile</option>
+            <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (fastest)</option>
+            <option value="compound-beta">compound-beta (Groq compound)</option>
+          </select>
+        </div>
+        <SaveBtn onClick={saveGroq} saved={groqSaved} />
       </Section>
 
       {/* ── Defaults ───────────────────────────────────────── */}

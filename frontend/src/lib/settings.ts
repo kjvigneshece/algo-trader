@@ -10,13 +10,12 @@ const K = {
   ANGEL_CLIENT_ID:    'cfg_angel_client_id',
   ANGEL_PASSWORD:     'cfg_angel_password',
   ANGEL_TOTP_SECRET:  'cfg_angel_totp_secret',
-  ZERODHA_API_KEY:    'cfg_zerodha_api_key',
-  ZERODHA_API_SECRET: 'cfg_zerodha_api_secret',
   DEFAULT_SYMBOL:     'cfg_default_symbol',
   DEFAULT_QTY:        'cfg_default_qty',
   DEFAULT_INTERVAL:   'cfg_default_interval',
   DEFAULT_CONFIDENCE: 'cfg_default_confidence',
   GROQ_API_KEY:       'cfg_groq_api_key',
+  GROQ_MODEL:         'cfg_groq_model',
 } as const
 
 export type SettingKey = keyof typeof K
@@ -91,11 +90,4 @@ export function getAngelOneCreds() {
 export function hasAngelOneCreds(): boolean {
   const c = getAngelOneCreds()
   return !!(c.api_key && c.client_id && c.password && c.totp_secret)
-}
-
-export function getZerodhaCreds() {
-  return {
-    api_key:    get('ZERODHA_API_KEY'),
-    api_secret: get('ZERODHA_API_SECRET'),
-  }
 }
