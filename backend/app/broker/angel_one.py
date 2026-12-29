@@ -197,6 +197,8 @@ def get_historical_candles(symbol: str, interval: str,
     Fetch historical OHLCV candles from Angel One.
     from_date / to_date: "YYYY-MM-DD HH:MM"
     Limits: 15m → 200 days, 5m → 100 days, 1d → unlimited.
+    Returns empty DataFrame on any error (rate-limit or auth).
+    Sets _session auth_token to None on auth errors so the next call reconnects.
     """
     token_info = get_symbol_token(symbol)
     if not token_info:
@@ -218,9 +220,9 @@ def get_historical_candles(symbol: str, interval: str,
         if not resp.get("status") or not resp.get("data"):
             msg = resp.get("message", "")
             logger.warning("Angel One getCandleData empty for %s: %s", symbol, msg)
-            # If it's an auth error, clear session so ensure_connected() will reconnect
+            # Only clear session on actual auth errors, not rate limits
             if any(w in msg.lower() for w in ("token", "unauthori", "session", "expired", "invalid")):
-                logger.warning("Angel One auth error detected, clearing session for reconnect")
+                logger.warning("Angel One auth error — clearing session for reconnect")
                 _session.update({"auth_token": None, "feed_token": None, "connected_at": None})
             return pd.DataFrame()
         df = pd.DataFrame(resp["data"], columns=["Datetime", "Open", "High", "Low", "Close", "Volume"])
@@ -233,7 +235,15 @@ def get_historical_candles(symbol: str, interval: str,
         logger.info("Angel One: %d %s candles for %s", len(df), interval, symbol)
         return df
     except Exception as e:
-        logger.warning("Angel One historical error for %s: %s", symbol, e)
+        err = str(e).lower()
+        if "rate" in err or "access denied" in err:
+            # Rate limit: session is still valid, just slow down
+            logger.warning("Angel One rate limit for %s — keeping session, will retry later", symbol)
+        elif any(w in err for w in ("token", "unauthori", "session", "expired", "invalid")):
+            logger.warning("Angel One auth error in exception — clearing session for reconnect")
+            _session.update({"auth_token": None, "feed_token": None, "connected_at": None})
+        else:
+            logger.warning("Angel One historical error for %s: %s", symbol, e)
         return pd.DataFrame()
 
 
@@ -244,6 +254,7 @@ MCX_SYMBOLS = {"GOLD", "SILVER", "CRUDEOIL", "NATURALGAS", "COPPER", "ZINC", "LE
 def get_historical_chunked(symbol: str, start_date: str, end_date: str,
                             interval: str = "15m") -> pd.DataFrame:
     """Download Angel One candles in chunks per interval limits."""
+    import time
     if not ensure_connected():
         return pd.DataFrame()
     limit_days = {
@@ -266,6 +277,9 @@ def get_historical_chunked(symbol: str, start_date: str, end_date: str,
         if not df.empty:
             frames.append(df)
         cursor = chunk_end
+        # Respect Angel One rate limits between chunk calls
+        if cursor < end:
+            time.sleep(0.4)
     if not frames:
         return pd.DataFrame()
     combined = pd.concat(frames)
