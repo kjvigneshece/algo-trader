@@ -169,8 +169,8 @@ async def _run_cycle(symbol: str, config: dict):
 
             # Live execution via Angel One
             if mode == "live" and broker == "angel_one":
-                from app.broker.angel_one import is_connected as ao_connected, place_order as ao_place
-                if ao_connected():
+                from app.broker.angel_one import ensure_connected, place_order as ao_place
+                if ensure_connected():
                     ao_result = ao_place(
                         symbol=symbol,
                         transaction_type=side,
@@ -216,7 +216,10 @@ async def _run_cycle(symbol: str, config: dict):
 async def _run_algo(symbol: str, config: dict):
     interval = config.get("interval", "5m")
     poll_secs = POLL_SECONDS.get(interval, 300)
-    _log(symbol, f"Algo started: paper mode | interval={interval} poll={poll_secs}s")
+    mode   = config.get("mode", "paper")
+    broker = config.get("broker", "paper")
+    mode_label = f"live-{broker}" if mode == "live" else "paper"
+    _log(symbol, f"Algo started: {mode_label} | interval={interval} poll={poll_secs}s")
     try:
         while True:
             await _run_cycle(symbol, config)
@@ -245,7 +248,9 @@ async def start_algo(symbol: str, config: dict) -> dict:
     }
     task = asyncio.create_task(_run_algo(symbol, config))
     _sessions[symbol]["task"] = task
-    return {"status": "started", "symbol": symbol, "mode": "paper"}
+    mode   = config.get("mode", "paper")
+    broker = config.get("broker", "paper")
+    return {"status": "started", "symbol": symbol, "mode": f"live-{broker}" if mode == "live" else "paper"}
 
 
 async def stop_algo(symbol: str) -> dict:
@@ -258,7 +263,7 @@ async def stop_algo(symbol: str) -> dict:
             await asyncio.wait_for(asyncio.shield(task), timeout=2)
         except (asyncio.CancelledError, asyncio.TimeoutError):
             pass
-    _sessions[symbol]["running"] = False
+    _sessions.pop(symbol, None)   # remove fully so it's gone from All Sessions
     return {"status": "stopped", "symbol": symbol}
 
 

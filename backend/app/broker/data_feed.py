@@ -753,45 +753,54 @@ def search_symbols(query: str) -> list:
     if not query:
         return []
     q = query.upper().strip()
+    out: list = []
+    seen: set = set()
 
-    # Try NSE bhavcopy MCP first — full NSE universe (~1500+ symbols)
+    def _add(sym: str, t: str):
+        if sym and sym not in seen:
+            seen.add(sym)
+            out.append({"symbol": sym, "type": t})
+
+    # 1. Angel One scrip master (when connected) — fastest, most complete NSE universe
     try:
-        # nse_lookup_symbol returns a flat list of matching ticker strings
+        from app.broker.angel_one import ensure_connected, _scrip_cache, _load_scrip_cache
+        if ensure_connected():
+            _load_scrip_cache()
+            for sym in list(_scrip_cache.keys()):
+                if q in sym.upper():
+                    _add(sym, "INDEX" if sym in INDEXES else "COMMODITY" if sym in COMMODITIES else "STOCK")
+                if len(out) >= 20:
+                    break
+    except Exception:
+        pass
+
+    if len(out) >= 10:
+        # Also add commodities / indexes that match
+        for sym in list(INDEXES) + list(COMMODITIES):
+            if q in sym:
+                _add(sym, "INDEX" if sym in INDEXES else "COMMODITY")
+        return out[:20]
+
+    # 2. NSE bhavcopy MCP — full NSE universe (~1500+ symbols)
+    try:
         result = _nse_tool_call(_NSE_MCP_BHAVCOPY, "nse_lookup_symbol", {"query": q})
         tickers = result if isinstance(result, list) else result.get("symbols", [])
-
-        # Also try search_symbols for name-based search (returns {symbol, ...} dicts)
         rich = _nse_tool_call(_NSE_MCP_BHAVCOPY, "search_symbols", {"query": query.strip()})
         rich_symbols = [r.get("symbol", "") for r in (rich if isinstance(rich, list) else rich.get("results", []))]
-
-        combined = list(dict.fromkeys(tickers + rich_symbols))  # deduplicate, preserve order
-
-        if combined:
-            out = []
-            for sym in combined[:20]:
-                if not sym:
-                    continue
-                if sym in INDEXES:
-                    t = "INDEX"
-                elif sym in COMMODITIES:
-                    t = "COMMODITY"
-                else:
-                    t = "STOCK"
-                out.append({"symbol": sym, "type": t})
-
-            # Append commodities from local dict if query matches
-            for sym in COMMODITIES:
-                if q in sym and not any(r["symbol"] == sym for r in out):
-                    out.append({"symbol": sym, "type": "COMMODITY"})
-
-            return out[:20]
+        for sym in tickers + rich_symbols:
+            if sym:
+                _add(sym, "INDEX" if sym in INDEXES else "COMMODITY" if sym in COMMODITIES else "STOCK")
     except Exception as e:
-        logger.debug("NSE MCP search failed, using local dict: %s", e)
+        logger.debug("NSE MCP search failed: %s", e)
 
-    # Fallback: search local hardcoded dict
-    result = []
+    # 3. Local hardcoded dict fallback
     for sym in NSE_SYMBOLS:
         if q in sym:
-            t = "INDEX" if sym in INDEXES else "COMMODITY" if sym in COMMODITIES else "STOCK"
-            result.append({"symbol": sym, "type": t})
-    return result[:10]
+            _add(sym, "INDEX" if sym in INDEXES else "COMMODITY" if sym in COMMODITIES else "STOCK")
+
+    # Always include matching commodities/indexes
+    for sym in list(INDEXES) + list(COMMODITIES):
+        if q in sym:
+            _add(sym, "INDEX" if sym in INDEXES else "COMMODITY")
+
+    return out[:20]

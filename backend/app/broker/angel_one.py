@@ -69,12 +69,22 @@ def _load_creds_from_db() -> bool:
     return False
 
 
+_last_connect_attempt: float = 0.0
+_CONNECT_COOLDOWN = 30.0  # seconds — matches TOTP window
+
+
 def ensure_connected() -> bool:
-    """Return True if connected; auto-reconnect from DB credentials if not."""
+    """Return True if connected; auto-reconnect from DB credentials if not.
+    Skips reconnect if last attempt was within the TOTP cooldown window."""
+    global _last_connect_attempt
     if is_connected():
         return True
+    import time
+    if time.time() - _last_connect_attempt < _CONNECT_COOLDOWN:
+        return False   # don't burn another TOTP code within same 30s window
     if not _load_creds_from_db():
         return False
+    _last_connect_attempt = time.time()
     result = connect()
     return result.get("success", False)
 
