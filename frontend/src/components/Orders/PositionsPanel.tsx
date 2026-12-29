@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { RefreshCw, ChevronDown, ChevronUp, BrainCircuit, Layers, Briefcase, List, Pencil, Check, X, Bot } from 'lucide-react'
 import { useTraderStore } from '../../store'
 import { useOrders } from '../../hooks/useOrders'
+import { subscribe } from '../../lib/events'
 import AIPanel from '../Analysis/AIPanel'
 import OptionsChain from '../Options/OptionsChain'
 import OrderBook from './OrderBook'
@@ -39,9 +40,11 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
 
   useEffect(() => {
     refresh()
-    const slTimer      = setInterval(checkSl,  15_000)
-    const refreshTimer = setInterval(refresh,  15_000)
-    return () => { clearInterval(slTimer); clearInterval(refreshTimer) }
+    // SL/target check still uses a small interval since it needs current prices
+    const slTimer = setInterval(checkSl, 15_000)
+    // Live push: when algo places an order, refresh immediately
+    const unsubPositions = subscribe('positions', () => refresh())
+    return () => { clearInterval(slTimer); unsubPositions() }
   }, [])
 
   useEffect(() => {

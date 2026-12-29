@@ -35,9 +35,9 @@ async def start_algo(req: AlgoStartRequest):
 
 
 @router.post("/stop/{symbol}")
-async def stop_algo(symbol: str):
+async def stop_algo(symbol: str, mode: Optional[str] = None):
     from app.trading.algo_engine import stop_algo as _stop
-    return await _stop(symbol.upper())
+    return await _stop(symbol.upper(), mode)
 
 
 @router.get("/status")

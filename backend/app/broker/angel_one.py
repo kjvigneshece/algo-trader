@@ -138,6 +138,11 @@ def connect() -> dict:
         _session["connected_at"] = datetime.now().isoformat()
         _sc = sc
         logger.info("Angel One connected for %s", _creds["client_id"])
+        try:
+            from app.events import publish_threadsafe
+            publish_threadsafe("angel_status", {"connected": True, "client_id": _creds["client_id"]})
+        except Exception:
+            pass
         return {"success": True, "client_id": _creds["client_id"],
                 "connected_at": _session["connected_at"]}
     except Exception as e:
@@ -154,6 +159,11 @@ def disconnect():
         pass
     _session.update({"auth_token": None, "feed_token": None, "connected_at": None})
     _sc = None
+    try:
+        from app.events import publish_threadsafe
+        publish_threadsafe("angel_status", {"connected": False, "client_id": _creds.get("client_id")})
+    except Exception:
+        pass
 
 
 def get_status() -> dict:

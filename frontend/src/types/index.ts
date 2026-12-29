@@ -74,7 +74,7 @@ export interface AlgoConfig {
   validity: 'DAY' | 'CNC' | 'auto'
 }
 export interface AlgoStatus {
-  symbol: string; mode: string; running: boolean; interval: string
+  session_key: string; symbol: string; mode: string; running: boolean; interval: string
   quantity: number; min_confidence: number; validity: string
   last_signal?: { direction: string; confidence: number; time: string; source: string } | null
   last_order?: { direction: string; entry: number; time: string; mode: string } | null

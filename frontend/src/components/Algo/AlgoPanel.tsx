@@ -4,6 +4,8 @@ import { Play, Square, Wifi, WifiOff, Bot, AlertCircle, Settings } from 'lucide-
 import type { AlgoConfig, AlgoStatus } from '../../types'
 import { getAngelOneCreds, hasAngelOneCreds, get as getSetting, loadFromServer } from '../../lib/settings'
 import { getApi } from '../../lib/api'
+import { useOrders } from '../../hooks/useOrders'
+import { subscribe } from '../../lib/events'
 
 const API = getApi
 
@@ -31,9 +33,13 @@ export default function AlgoPanel() {
   const [angelConnected, setAngelConnected] = useState(false)
   const [angelLoading, setAngelLoading] = useState(false)
 
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const { refresh: refreshPositions } = useOrders()
 
-  const currentSession = sessions.find(s => s.symbol === symbol.toUpperCase())
+  // Sessions for the current symbol (there can be both paper + live at once)
+  const symbolSessions = sessions.filter(s => s.symbol === symbol.toUpperCase())
+  const paperSession = symbolSessions.find(s => s.mode === 'paper')
+  const liveSession  = symbolSessions.find(s => s.mode === 'live')
+  const currentSession = mode === 'paper' ? paperSession : liveSession
   const isRunning = currentSession?.running ?? false
 
   async function fetchStatus() {
@@ -53,7 +59,7 @@ export default function AlgoPanel() {
   }
 
   useEffect(() => {
-    // Apply server-side defaults once on first load; don't block the UI
+    // Initial load — SSE will push subsequent updates
     fetchStatus()
     fetchAngelStatus()
     loadFromServer().then(() => {
@@ -69,7 +75,28 @@ export default function AlgoPanel() {
 
     const onSettingsChange = () => fetchAngelStatus()
     window.addEventListener('settings-changed', onSettingsChange)
-    return () => window.removeEventListener('settings-changed', onSettingsChange)
+
+    // Live push: algo status changes (new order, signal, start/stop)
+    const unsubAlgo = subscribe('algo', (data: any) => {
+      if (data?.sessions) setSessions(data.sessions)
+    })
+
+    // Live push: Angel One connect/disconnect
+    const unsubAngel = subscribe('angel_status', (data: any) => {
+      if (typeof data?.connected === 'boolean') setAngelConnected(data.connected)
+    })
+
+    // Live push: when algo places any order, also refresh positions tab immediately
+    const unsubPositions = subscribe('positions', () => {
+      refreshPositions()
+    })
+
+    return () => {
+      window.removeEventListener('settings-changed', onSettingsChange)
+      unsubAlgo()
+      unsubAngel()
+      unsubPositions()
+    }
   }, [])
 
   // Persist form state to localStorage so it survives page reloads
@@ -79,20 +106,6 @@ export default function AlgoPanel() {
   useEffect(() => { LS.set('minConf', String(minConfidence)) }, [minConfidence])
   useEffect(() => { LS.set('timeframe', timeframe) }, [timeframe])
   useEffect(() => { LS.set('validity', validity) }, [validity])
-
-  useEffect(() => {
-    if (pollRef.current) clearInterval(pollRef.current)
-    if (isRunning) {
-      pollRef.current = setInterval(fetchStatus, 10_000)
-    }
-    return () => { if (pollRef.current) clearInterval(pollRef.current) }
-  }, [isRunning])
-
-  // Poll Angel One status every 60s so the UI self-heals after auto-reconnect
-  useEffect(() => {
-    const t = setInterval(fetchAngelStatus, 60_000)
-    return () => clearInterval(t)
-  }, [])
 
   useEffect(() => {
     const q = symbolSearch.trim().toUpperCase()
@@ -141,7 +154,7 @@ export default function AlgoPanel() {
         return
       }
       await fetchStatus()
-      pollRef.current = setInterval(fetchStatus, 10_000)
+      // SSE will push future status changes automatically
     } finally {
       setLoading(false)
     }
@@ -150,9 +163,8 @@ export default function AlgoPanel() {
   async function handleStop() {
     setLoading(true)
     try {
-      await fetch(`${API()}/api/algo/stop/${symbol.toUpperCase()}`, { method: 'POST' })
+      await fetch(`${API()}/api/algo/stop/${symbol.toUpperCase()}?mode=${mode}`, { method: 'POST' })
       await fetchStatus()
-      if (pollRef.current) clearInterval(pollRef.current)
     } finally {
       setLoading(false)
     }
@@ -354,21 +366,37 @@ export default function AlgoPanel() {
         </div>
       )}
 
-      {/* All sessions summary */}
-      {sessions.length > 1 && (
+      {/* All sessions summary — shows all running symbols/modes with individual stop buttons */}
+      {sessions.length > 0 && (
         <div className="space-y-1">
-          <p className="text-gray-500 text-xs">All sessions</p>
+          <p className="text-gray-500 text-xs">Running sessions</p>
           {sessions.map(s => (
-            <div key={s.symbol} className="flex items-center gap-2 text-xs bg-gray-800 rounded px-2 py-1">
+            <div key={s.session_key} className="flex items-center gap-2 text-xs bg-gray-800 rounded px-2 py-1">
               <span className="font-bold text-white">{s.symbol}</span>
-              <span className={`px-1.5 py-0.5 rounded text-xs ${s.running ? 'bg-green-900/60 text-green-300' : 'bg-gray-700 text-gray-400'}`}>
+              <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${
+                s.mode === 'live' ? 'bg-orange-900/60 text-orange-300' : 'bg-indigo-900/60 text-indigo-300'
+              }`}>
+                {s.mode}
+              </span>
+              <span className={`px-1 py-0.5 rounded text-xs ${s.running ? 'bg-green-900/60 text-green-300' : 'bg-gray-700 text-gray-400'}`}>
                 {s.running ? 'ON' : 'OFF'}
               </span>
-              <span className="text-gray-500">{s.mode} {s.interval}</span>
+              <span className="text-gray-600">{s.interval}</span>
               {s.last_signal && (
-                <span className={`ml-auto font-medium ${s.last_signal.direction === 'CE' ? 'text-green-400' : 'text-red-400'}`}>
+                <span className={`font-medium ${s.last_signal.direction === 'CE' ? 'text-green-400' : 'text-red-400'}`}>
                   {s.last_signal.direction} {s.last_signal.confidence}%
                 </span>
+              )}
+              {s.running && (
+                <button
+                  onClick={async () => {
+                    await fetch(`${API()}/api/algo/stop/${s.symbol}?mode=${s.mode}`, { method: 'POST' })
+                    await fetchStatus()
+                  }}
+                  className="ml-auto px-2 py-0.5 bg-red-800 hover:bg-red-700 rounded text-xs text-red-200"
+                >
+                  Stop
+                </button>
               )}
             </div>
           ))}
