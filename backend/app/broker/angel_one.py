@@ -1,5 +1,6 @@
 import logging
 import os
+import threading
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -90,23 +91,34 @@ def _load_creds_from_db() -> bool:
 
 
 _last_connect_attempt: float = 0.0
-_CONNECT_COOLDOWN = 30.0  # seconds — matches TOTP window
+_CONNECT_COOLDOWN = 60.0          # wait at least 60s between reconnects
+_connect_lock = threading.Lock()  # only one thread reconnects at a time
 
 
 def ensure_connected() -> bool:
     """Return True if connected; auto-reconnect from DB credentials if not.
-    Skips reconnect if last attempt was within the TOTP cooldown window."""
-    global _last_connect_attempt
+    Uses a lock so concurrent callers don't all fire connect() simultaneously."""
     if is_connected():
         return True
-    import time
-    if time.time() - _last_connect_attempt < _CONNECT_COOLDOWN:
-        return False   # don't burn another TOTP code within same 30s window
-    if not _load_creds_from_db():
-        return False
-    _last_connect_attempt = time.time()
-    result = connect()
-    return result.get("success", False)
+    # Fast path: if another thread is already reconnecting, wait for it then
+    # check again rather than trying to connect ourselves.
+    if not _connect_lock.acquire(blocking=True, timeout=10):
+        return is_connected()   # lock timed out — just report current state
+    try:
+        # Re-check inside the lock (another thread may have connected already)
+        if is_connected():
+            return True
+        import time
+        if time.time() - _last_connect_attempt < _CONNECT_COOLDOWN:
+            return False   # don't burn another TOTP code within cooldown window
+        if not _load_creds_from_db():
+            return False
+        global _last_connect_attempt
+        _last_connect_attempt = time.time()
+        result = connect()
+        return result.get("success", False)
+    finally:
+        _connect_lock.release()
 
 
 def connect() -> dict:
@@ -145,7 +157,6 @@ def disconnect():
 
 
 def get_status() -> dict:
-    ensure_connected()   # auto-reconnect from DB if needed
     return {
         "connected": is_connected(),
         "client_id": _creds.get("client_id"),

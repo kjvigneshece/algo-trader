@@ -88,9 +88,9 @@ export default function AlgoPanel() {
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
   }, [isRunning])
 
-  // Poll Angel One status every 30s so the UI self-heals after auto-reconnect
+  // Poll Angel One status every 60s so the UI self-heals after auto-reconnect
   useEffect(() => {
-    const t = setInterval(fetchAngelStatus, 30_000)
+    const t = setInterval(fetchAngelStatus, 60_000)
     return () => clearInterval(t)
   }, [])
 
