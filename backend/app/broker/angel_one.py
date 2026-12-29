@@ -98,6 +98,7 @@ _connect_lock = threading.Lock()  # only one thread reconnects at a time
 def ensure_connected() -> bool:
     """Return True if connected; auto-reconnect from DB credentials if not.
     Uses a lock so concurrent callers don't all fire connect() simultaneously."""
+    global _last_connect_attempt
     if is_connected():
         return True
     # Fast path: if another thread is already reconnecting, wait for it then
@@ -113,7 +114,6 @@ def ensure_connected() -> bool:
             return False   # don't burn another TOTP code within cooldown window
         if not _load_creds_from_db():
             return False
-        global _last_connect_attempt
         _last_connect_attempt = time.time()
         result = connect()
         return result.get("success", False)
