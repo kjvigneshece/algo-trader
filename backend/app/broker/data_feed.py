@@ -236,7 +236,7 @@ def _fetch_ohlcv(symbol: str, interval: str, period: Optional[str]) -> dict:
     # ── Primary: Angel One when connected (real NSE/MCX data, correct IST timestamps) ──
     if interval in _ANGEL_INTERVALS:
         try:
-            from app.broker.angel_one import ensure_connected, get_historical_chunked
+            from app.broker.angel_one import ensure_connected, get_historical_chunked, disconnect
             if ensure_connected():
                 days  = _PERIOD_TO_DAYS.get(yf_period, 35)
                 start = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
@@ -247,6 +247,11 @@ def _fetch_ohlcv(symbol: str, interval: str, period: Optional[str]) -> dict:
                     df.columns = [str(c).lower() for c in df.columns]
                     from_angel_one = True
                     logger.info("Angel One live chart: %d %s candles for %s", len(df), interval, symbol)
+                else:
+                    # Empty result while "connected" = likely stale/expired token
+                    # Clear session so next request tries a fresh login
+                    logger.warning("Angel One returned empty for %s %s — clearing session", symbol, interval)
+                    disconnect()
         except Exception as e:
             logger.warning("Angel One live chart failed for %s: %s", symbol, e)
 
@@ -700,7 +705,7 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
 
     # ── Primary: Angel One (official NSE data, deeper history) ───────────────
     try:
-        from app.broker.angel_one import ensure_connected, get_historical_chunked
+        from app.broker.angel_one import ensure_connected, get_historical_chunked, disconnect
         if ensure_connected():
             nse_sym = _yf_to_nse_sym(yf_symbol)
             if nse_sym:
@@ -709,6 +714,9 @@ def download_intraday_chunked(yf_symbol: str, start_date: str, end_date: str,
                     logger.info("Angel One intraday: %d rows for %s", len(df), nse_sym)
                     df.attrs['source'] = 'angel_one'
                     return df
+                else:
+                    logger.warning("Angel One intraday empty for %s — clearing session", nse_sym)
+                    disconnect()
     except Exception as e:
         logger.warning("Angel One intraday attempt failed: %s", e)
 

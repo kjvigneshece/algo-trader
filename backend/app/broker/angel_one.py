@@ -1,4 +1,5 @@
 import logging
+import os
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -44,15 +45,33 @@ def configure(api_key: str, client_id: str, password: str, totp_secret: str):
 
 
 def is_connected() -> bool:
-    return bool(_session.get("auth_token"))
+    if not _session.get("auth_token"):
+        return False
+    # Treat token as expired after 23 hours (Angel One JWTs last ~24h)
+    connected_at = _session.get("connected_at")
+    if connected_at:
+        try:
+            age = datetime.now() - datetime.fromisoformat(connected_at)
+            if age > timedelta(hours=23):
+                logger.info("Angel One token expired (age=%s), clearing session", age)
+                _session.update({"auth_token": None, "feed_token": None, "connected_at": None})
+                return False
+        except Exception:
+            pass
+    return True
 
 
 def _load_creds_from_db() -> bool:
     """Load Angel One credentials from app_settings DB into _creds. Returns True if all found."""
     import sqlite3
+    # Use absolute path so it works regardless of CWD (Render, local dev, etc.)
+    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "algo_trader.db")
+    if not os.path.exists(db_path):
+        # fallback: try relative path (local dev)
+        db_path = "algo_trader.db"
     def _get(key: str) -> str:
         try:
-            con = sqlite3.connect("algo_trader.db")
+            con = sqlite3.connect(db_path)
             row = con.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
             con.close()
             return (row[0] or "").strip() if row else ""
@@ -66,6 +85,7 @@ def _load_creds_from_db() -> bool:
         _creds.update({"api_key": api_key, "client_id": client_id,
                        "password": password, "totp_secret": totp_secret})
         return True
+    logger.warning("Angel One creds not found in DB (path=%s)", db_path)
     return False
 
 
@@ -196,7 +216,12 @@ def get_historical_candles(symbol: str, interval: str,
             "todate": to_date,
         })
         if not resp.get("status") or not resp.get("data"):
-            logger.warning("Angel One getCandleData empty for %s: %s", symbol, resp.get("message"))
+            msg = resp.get("message", "")
+            logger.warning("Angel One getCandleData empty for %s: %s", symbol, msg)
+            # If it's an auth error, clear session so ensure_connected() will reconnect
+            if any(w in msg.lower() for w in ("token", "unauthori", "session", "expired", "invalid")):
+                logger.warning("Angel One auth error detected, clearing session for reconnect")
+                _session.update({"auth_token": None, "feed_token": None, "connected_at": None})
             return pd.DataFrame()
         df = pd.DataFrame(resp["data"], columns=["Datetime", "Open", "High", "Low", "Close", "Volume"])
         dt = pd.to_datetime(df["Datetime"])

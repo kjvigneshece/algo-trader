@@ -103,15 +103,22 @@ async def angelone_status():
 @router.get("/angelone/diagnose")
 async def angelone_diagnose():
     """Step-by-step Angel One connectivity and data fetch diagnosis."""
-    import sqlite3
+    import sqlite3, os
     from datetime import datetime, timedelta
 
     steps = {}
 
-    # 1. Check DB credentials
+    # Resolve DB path the same way angel_one.py does
+    broker_dir = os.path.join(os.path.dirname(__file__), "..", "broker")
+    db_path = os.path.abspath(os.path.join(broker_dir, "..", "..", "algo_trader.db"))
+    if not os.path.exists(db_path):
+        db_path = "algo_trader.db"
+    steps["db_path"] = db_path
+    steps["db_exists"] = os.path.exists(db_path)
+
     def _get(key):
         try:
-            con = sqlite3.connect("algo_trader.db")
+            con = sqlite3.connect(db_path)
             row = con.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
             con.close()
             return bool(row and row[0] and row[0].strip())
