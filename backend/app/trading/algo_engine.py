@@ -199,7 +199,10 @@ async def _run_cycle(symbol: str, config: dict, key: str):
                             pass
                         return
                     else:
-                        _log(key, f"[ANGELONE-ERROR] {ao_result.get('error')} — falling back to paper")
+                        err_msg = ao_result.get('error', 'Unknown error')
+                        if key in _sessions:
+                            _sessions[key]["last_error"] = err_msg
+                        _log(key, f"[ANGELONE-ERROR] {err_msg} — falling back to paper")
                 else:
                     _log(key, "[ANGELONE] Not connected — running as paper")
 
@@ -269,6 +272,7 @@ async def start_algo(symbol: str, config: dict) -> dict:
         "config": config,
         "last_signal": None,
         "last_order": None,
+        "last_error": None,
         "log": [],
         "running": True,
     }
@@ -331,6 +335,7 @@ def get_all_status() -> list:
             "validity": cfg.get("validity", "DAY"),
             "last_signal": s.get("last_signal"),
             "last_order": s.get("last_order"),
+            "last_error": s.get("last_error"),
             "log": s.get("log", [])[-5:],
         })
     return result

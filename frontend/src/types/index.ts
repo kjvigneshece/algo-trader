@@ -78,5 +78,6 @@ export interface AlgoStatus {
   quantity: number; min_confidence: number; validity: string
   last_signal?: { direction: string; confidence: number; time: string; source: string } | null
   last_order?: { direction: string; entry: number; time: string; mode: string } | null
+  last_error?: string | null
   log: string[]
 }

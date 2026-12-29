@@ -195,12 +195,27 @@ def _load_scrip_cache():
             r = c.get(url)
             r.raise_for_status()
             data = r.json()
+        nse_eq = 0
+        nfo_fut = 0
         for item in data:
             sym = item.get("symbol", "")
-            if item.get("exch_seg") == "NSE" and sym.endswith("-EQ"):
+            seg = item.get("exch_seg", "")
+            if seg == "NSE" and sym.endswith("-EQ"):
                 _scrip_cache[sym[:-3]] = (item["token"], "NSE")
+                nse_eq += 1
+            # Load current-month futures: "NIFTYFUT", "BANKNIFTYFUT" etc.
+            elif seg == "NFO" and item.get("instrumenttype") == "FUTSTK":
+                base = item.get("name", "")
+                if base and f"{base}FUT" not in _scrip_cache:
+                    _scrip_cache[f"{base}FUT"] = (item["token"], "NFO")
+                    nfo_fut += 1
+            elif seg == "NFO" and item.get("instrumenttype") == "FUTIDX":
+                base = item.get("name", "")
+                if base and f"{base}FUT" not in _scrip_cache:
+                    _scrip_cache[f"{base}FUT"] = (item["token"], "NFO")
+                    nfo_fut += 1
         _scrip_cache_date = today
-        logger.info("Angel One scrip master loaded: %d NSE equity symbols", len(_scrip_cache))
+        logger.info("Angel One scrip master loaded: %d NSE-EQ, %d NFO futures", nse_eq, nfo_fut)
     except Exception as e:
         logger.warning("Angel One scrip master load failed: %s", e)
 
@@ -314,12 +329,25 @@ def place_order(symbol: str, transaction_type: str, quantity: int,
                 order_type: str = "MARKET", price: float = 0,
                 product_type: str = "INTRADAY") -> dict:
     """Place a live order via Angel One. Returns {"success": True, "order_id": ...}."""
-    token_info = get_symbol_token(symbol)
+    sym = symbol.upper()
+
+    # Indices (NIFTY, BANKNIFTY etc.) are not directly tradeable as equity.
+    # Use NIFTYFUT, BANKNIFTYFUT, or the specific options contract symbol instead.
+    if sym in NSE_INDEX_TOKENS:
+        return {
+            "success": False,
+            "error": (
+                f"{sym} is a spot index — cannot place equity order. "
+                f"Use {sym}FUT for futures, or switch to paper mode."
+            ),
+        }
+
+    token_info = get_symbol_token(sym)
     if not token_info:
-        return {"success": False, "error": f"No Angel One token for {symbol}"}
+        return {"success": False, "error": f"No Angel One token for {sym}"}
     symboltoken, exchange = token_info
-    is_index = symbol.upper() in NSE_INDEX_TOKENS
-    trading_symbol = symbol.upper() if is_index else f"{symbol.upper()}-EQ"
+    # Futures on NFO keep their symbol as-is; equities on NSE get -EQ suffix
+    trading_symbol = sym if exchange == "NFO" else f"{sym}-EQ"
     sc = _get_sc()
     if not sc:
         return {"success": False, "error": "Not connected to Angel One"}
@@ -338,7 +366,7 @@ def place_order(symbol: str, transaction_type: str, quantity: int,
             "stoploss": "0",
             "quantity": str(quantity),
         })
-        logger.info("Angel One order: %s %s x%d → %s", transaction_type, symbol, quantity, order_id)
+        logger.info("Angel One order: %s %s x%d → %s", transaction_type, sym, quantity, order_id)
         return {"success": True, "order_id": order_id}
     except Exception as e:
         logger.error("Angel One place_order error: %s", e)

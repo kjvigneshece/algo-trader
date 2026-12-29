@@ -307,11 +307,22 @@ export default function AlgoPanel() {
         </div>
       </div>
 
-      {/* Error banner */}
+      {/* Error banner — start errors */}
       {startError && (
         <div className="flex items-start gap-2 bg-red-900/30 border border-red-700/40 rounded-lg px-2.5 py-2 text-red-300 text-xs">
           <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
           <span>{startError}</span>
+        </div>
+      )}
+
+      {/* Live order error — shown when Angel One rejects the order */}
+      {currentSession?.last_error && (
+        <div className="flex items-start gap-2 bg-orange-900/30 border border-orange-700/40 rounded-lg px-2.5 py-2 text-orange-300 text-xs">
+          <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          <div>
+            <span className="font-semibold">Live order failed:</span> {currentSession.last_error}
+            <div className="text-orange-500 mt-0.5">Order fell back to paper mode.</div>
+          </div>
         </div>
       )}
 
