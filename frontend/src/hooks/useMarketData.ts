@@ -4,7 +4,7 @@ import { useTraderStore } from '../store'
 import type { Candle } from '../types'
 
 const API = import.meta.env.VITE_API_URL || ''
-const CANDLE_REFRESH_MS = 10000   // chart refreshes every 10s
+const CANDLE_REFRESH_MS = 30000   // chart refreshes every 30s
 const ANALYSIS_REFRESH_MS = 60000 // AI analysis every 60s
 
 export function useMarketData() {
