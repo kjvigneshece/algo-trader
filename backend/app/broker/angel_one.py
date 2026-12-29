@@ -63,12 +63,13 @@ def is_connected() -> bool:
 
 
 def _load_creds_from_db() -> bool:
-    """Load Angel One credentials from app_settings DB into _creds. Returns True if all found."""
+    """Load Angel One credentials from app_settings DB into _creds.
+    Falls back to environment variables (AO_API_KEY etc.) if DB is empty —
+    this survives Render redeploys which wipe the SQLite DB."""
     import sqlite3
     # Use absolute path so it works regardless of CWD (Render, local dev, etc.)
     db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "algo_trader.db")
     if not os.path.exists(db_path):
-        # fallback: try relative path (local dev)
         db_path = "algo_trader.db"
     def _get(key: str) -> str:
         try:
@@ -78,10 +79,10 @@ def _load_creds_from_db() -> bool:
             return (row[0] or "").strip() if row else ""
         except Exception:
             return ""
-    api_key     = _get("cfg_angel_api_key")
-    client_id   = _get("cfg_angel_client_id")
-    password    = _get("cfg_angel_password")
-    totp_secret = _get("cfg_angel_totp_secret")
+    api_key     = _get("cfg_angel_api_key")     or os.environ.get("AO_API_KEY", "")
+    client_id   = _get("cfg_angel_client_id")   or os.environ.get("AO_CLIENT_ID", "")
+    password    = _get("cfg_angel_password")     or os.environ.get("AO_PASSWORD", "")
+    totp_secret = _get("cfg_angel_totp_secret")  or os.environ.get("AO_TOTP_SECRET", "")
     if all([api_key, client_id, password, totp_secret]):
         _creds.update({"api_key": api_key, "client_id": client_id,
                        "password": password, "totp_secret": totp_secret})
