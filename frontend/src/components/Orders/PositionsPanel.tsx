@@ -127,23 +127,18 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
         </div>
       </div>
 
-      {/* Content */}
+      {/* Content — all tabs stay mounted; CSS controls visibility to preserve state */}
       <div className="flex-1 overflow-hidden min-h-0">
 
-        {tab === 'ai' && (
-          <div className="h-full overflow-y-auto">
-            <AIPanel onTrade={onTrade} />
-          </div>
-        )}
+        <div className={`h-full overflow-y-auto ${tab === 'ai' ? '' : 'hidden'}`}>
+          <AIPanel onTrade={onTrade} />
+        </div>
 
-        {tab === 'options' && (
-          <div className="h-full overflow-y-auto">
-            <OptionsChain />
-          </div>
-        )}
+        <div className={`h-full overflow-y-auto ${tab === 'options' ? '' : 'hidden'}`}>
+          <OptionsChain />
+        </div>
 
-        {tab === 'positions' && (
-          <div className="h-full overflow-y-auto px-3 py-2">
+        <div className={`h-full overflow-y-auto px-3 py-2 ${tab === 'positions' ? '' : 'hidden'}`}>
             {livePositions.length === 0
               ? <p className="text-gray-600 text-xs text-center py-6">No open positions</p>
               : <div className="space-y-2">
@@ -199,9 +194,8 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
                 </div>
             }
           </div>
-        )}
 
-        {tab === 'orders' && (          <div className="h-full overflow-y-auto px-3 py-2">
+        <div className={`h-full overflow-y-auto px-3 py-2 ${tab === 'orders' ? '' : 'hidden'}`}>
             {showTradeForm && (
               <div className="mb-3">
                 <OrderBook
@@ -333,13 +327,10 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
               )
             }
           </div>
-        )}
 
-        {tab === 'algo' && (
-          <div className="h-full overflow-y-auto">
-            <AlgoPanel />
-          </div>
-        )}
+        <div className={`h-full overflow-y-auto ${tab === 'algo' ? '' : 'hidden'}`}>
+          <AlgoPanel />
+        </div>
       </div>
 
       {/* PnL footer — always visible at bottom */}

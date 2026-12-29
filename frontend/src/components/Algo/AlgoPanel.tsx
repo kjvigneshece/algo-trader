@@ -7,17 +7,22 @@ import { getApi } from '../../lib/api'
 
 const API = getApi
 
+const LS = {
+  get: (k: string, def: string) => { try { return localStorage.getItem(`algo_${k}`) ?? def } catch { return def } },
+  set: (k: string, v: string) => { try { localStorage.setItem(`algo_${k}`, v) } catch {} },
+}
+
 export default function AlgoPanel() {
-  const [mode, setMode] = useState<'paper' | 'live'>('paper')
-  const [symbol, setSymbol] = useState('NIFTY')
+  const [mode, setMode] = useState<'paper' | 'live'>(() => LS.get('mode', 'paper') as 'paper' | 'live')
+  const [symbol, setSymbol] = useState(() => LS.get('symbol', 'NIFTY'))
   const [symbolSearch, setSymbolSearch] = useState('')
   const [searchResults, setSearchResults] = useState<{ symbol: string; type: string }[]>([])
   const [searchOpen, setSearchOpen] = useState(false)
   const symbolRef = useRef<HTMLDivElement>(null)
-  const [quantity, setQuantity] = useState(1)
-  const [minConfidence, setMinConfidence] = useState(65)
-  const [timeframe, setTimeframe] = useState('5m')
-  const [validity, setValidity] = useState<'DAY' | 'CNC' | 'auto'>('DAY')
+  const [quantity, setQuantity] = useState(() => Number(LS.get('quantity', '1')))
+  const [minConfidence, setMinConfidence] = useState(() => Number(LS.get('minConf', '65')))
+  const [timeframe, setTimeframe] = useState(() => LS.get('timeframe', '5m'))
+  const [validity, setValidity] = useState<'DAY' | 'CNC' | 'auto'>(() => LS.get('validity', 'DAY') as 'DAY' | 'CNC' | 'auto')
   const [sessions, setSessions] = useState<AlgoStatus[]>([])
   const [loading, setLoading] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
@@ -48,25 +53,32 @@ export default function AlgoPanel() {
   }
 
   useEffect(() => {
-    const applyDefaults = () => {
-      const sym = getSetting('DEFAULT_SYMBOL')
-      if (sym) setSymbol(sym)
-      const qty = getSetting('DEFAULT_QTY')
-      if (qty && +qty > 0) setQuantity(+qty)
-      const interval = getSetting('DEFAULT_INTERVAL')
-      if (interval) setTimeframe(interval)
-      const conf = getSetting('DEFAULT_CONFIDENCE')
-      if (conf && +conf > 0) setMinConfidence(+conf)
-    }
-    applyDefaults()
+    // Apply server-side defaults once on first load; don't block the UI
     fetchStatus()
     fetchAngelStatus()
-    loadFromServer().then(applyDefaults)
+    loadFromServer().then(() => {
+      const sym = getSetting('DEFAULT_SYMBOL')
+      if (sym) { setSymbol(sym); LS.set('symbol', sym) }
+      const qty = getSetting('DEFAULT_QTY')
+      if (qty && +qty > 0) { setQuantity(+qty); LS.set('quantity', qty) }
+      const interval = getSetting('DEFAULT_INTERVAL')
+      if (interval) { setTimeframe(interval); LS.set('timeframe', interval) }
+      const conf = getSetting('DEFAULT_CONFIDENCE')
+      if (conf && +conf > 0) { setMinConfidence(+conf); LS.set('minConf', conf) }
+    })
 
     const onSettingsChange = () => fetchAngelStatus()
     window.addEventListener('settings-changed', onSettingsChange)
     return () => window.removeEventListener('settings-changed', onSettingsChange)
   }, [])
+
+  // Persist form state to localStorage so it survives page reloads
+  useEffect(() => { LS.set('mode', mode) }, [mode])
+  useEffect(() => { LS.set('symbol', symbol) }, [symbol])
+  useEffect(() => { LS.set('quantity', String(quantity)) }, [quantity])
+  useEffect(() => { LS.set('minConf', String(minConfidence)) }, [minConfidence])
+  useEffect(() => { LS.set('timeframe', timeframe) }, [timeframe])
+  useEffect(() => { LS.set('validity', validity) }, [validity])
 
   useEffect(() => {
     if (pollRef.current) clearInterval(pollRef.current)
@@ -75,6 +87,12 @@ export default function AlgoPanel() {
     }
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
   }, [isRunning])
+
+  // Poll Angel One status every 30s so the UI self-heals after auto-reconnect
+  useEffect(() => {
+    const t = setInterval(fetchAngelStatus, 30_000)
+    return () => clearInterval(t)
+  }, [])
 
   useEffect(() => {
     const q = symbolSearch.trim().toUpperCase()
