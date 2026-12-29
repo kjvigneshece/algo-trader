@@ -173,9 +173,10 @@ export default function OptionsChain() {
 
       {data?.error && (
         <div className="flex-1 flex items-center justify-center p-4">
-          <div className="text-center">
-            <p className="text-red-400 text-xs mb-1">NSE API blocked from cloud server</p>
-            <p className="text-gray-500 text-xs">Use AI Analysis tab for trade suggestions</p>
+          <div className="text-center space-y-1">
+            <p className="text-red-400 text-xs">NSE API not available from cloud server</p>
+            <p className="text-gray-500 text-xs">NSE blocks requests from non-Indian IPs.</p>
+            <p className="text-gray-600 text-xs">Use AI Analysis tab for trade suggestions.</p>
           </div>
         </div>
       )}

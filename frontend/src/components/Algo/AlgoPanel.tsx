@@ -10,6 +10,10 @@ const API = getApi
 export default function AlgoPanel() {
   const [mode, setMode] = useState<'paper' | 'live'>('paper')
   const [symbol, setSymbol] = useState('NIFTY')
+  const [symbolSearch, setSymbolSearch] = useState('')
+  const [searchResults, setSearchResults] = useState<{ symbol: string; type: string }[]>([])
+  const [searchOpen, setSearchOpen] = useState(false)
+  const symbolRef = useRef<HTMLDivElement>(null)
   const [quantity, setQuantity] = useState(1)
   const [minConfidence, setMinConfidence] = useState(65)
   const [timeframe, setTimeframe] = useState('5m')
@@ -71,6 +75,29 @@ export default function AlgoPanel() {
     }
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
   }, [isRunning])
+
+  useEffect(() => {
+    const q = symbolSearch.trim().toUpperCase()
+    if (!q) { setSearchResults([]); return }
+    const t = setTimeout(() => {
+      fetch(`${API()}/api/market/search?q=${encodeURIComponent(q)}`)
+        .then(r => r.json())
+        .then(d => setSearchResults(Array.isArray(d) ? d.slice(0, 8) : []))
+        .catch(() => setSearchResults([]))
+    }, 250)
+    return () => clearTimeout(t)
+  }, [symbolSearch])
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (symbolRef.current && !symbolRef.current.contains(e.target as Node)) {
+        setSearchOpen(false)
+        setSymbolSearch('')
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
 
   async function handleStart() {
     setLoading(true)
@@ -168,13 +195,38 @@ export default function AlgoPanel() {
         <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="text-gray-500 block mb-0.5">Symbol</label>
-            <input
-              type="text"
-              value={symbol}
-              onChange={e => setSymbol(e.target.value.toUpperCase())}
-              className="w-full bg-gray-700 rounded px-2 py-1 text-white uppercase"
-              placeholder="NIFTY"
-            />
+            <div ref={symbolRef} className="relative">
+              <input
+                type="text"
+                value={searchOpen ? symbolSearch : symbol}
+                onChange={e => {
+                  setSymbolSearch(e.target.value.toUpperCase())
+                  setSearchOpen(true)
+                }}
+                onFocus={() => { setSearchOpen(true); setSymbolSearch('') }}
+                className="w-full bg-gray-700 rounded px-2 py-1 text-white uppercase"
+                placeholder="Search symbol…"
+              />
+              {searchOpen && (symbolSearch || searchResults.length > 0) && (
+                <div className="absolute z-50 top-full left-0 right-0 mt-0.5 bg-gray-800 border border-gray-700 rounded shadow-lg max-h-48 overflow-y-auto">
+                  {symbolSearch && searchResults.length === 0 && (
+                    <div className="px-2 py-1.5 text-gray-500 text-xs">No results</div>
+                  )}
+                  {searchResults.map(r => (
+                    <button key={r.symbol} onMouseDown={() => {
+                      setSymbol(r.symbol)
+                      setSearchOpen(false)
+                      setSymbolSearch('')
+                      setSearchResults([])
+                    }}
+                      className="w-full text-left px-2 py-1 text-xs hover:bg-gray-700 flex items-center gap-1.5">
+                      <span className="text-white font-medium">{r.symbol}</span>
+                      <span className="text-gray-500 text-xs">{r.type}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <div>
             <label className="text-gray-500 block mb-0.5">Quantity</label>

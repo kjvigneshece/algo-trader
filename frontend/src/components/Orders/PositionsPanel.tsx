@@ -40,13 +40,17 @@ export default function PositionsPanel({ onTrade, showTradeForm, tradeDefaults, 
   useEffect(() => {
     refresh()
     const slTimer      = setInterval(checkSl,  15_000)
-    const refreshTimer = setInterval(refresh,  60_000)
+    const refreshTimer = setInterval(refresh,  15_000)
     return () => { clearInterval(slTimer); clearInterval(refreshTimer) }
   }, [])
 
   useEffect(() => {
     if (showTradeForm) setTab('orders')
   }, [showTradeForm])
+
+  useEffect(() => {
+    if (tab === 'positions') refresh()
+  }, [tab])
 
   const livePositions = openOrders.filter(o => o.status === 'OPEN')
   const pendingOrders = openOrders.filter(o => o.status === 'PENDING')
