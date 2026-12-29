@@ -1,3 +1,5 @@
+import { getApi } from './api'
+
 // Module-level singleton — one SSE connection shared across the whole app.
 // Components call subscribe() and get a cleanup function back.
 
@@ -10,7 +12,7 @@ let _reconnectTimer: ReturnType<typeof setTimeout> | null = null
 const EVENT_TYPES = ['algo', 'positions', 'angel_status'] as const
 
 function _connect() {
-  const base = import.meta.env.VITE_API_URL || ''
+  const base = getApi()
   _es = new EventSource(`${base}/api/events/stream`)
 
   for (const type of EVENT_TYPES) {
